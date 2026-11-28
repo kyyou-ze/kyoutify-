@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,9 +24,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
@@ -52,13 +60,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.Track
 import com.example.ui.LibraryFilter
+import com.example.ui.LibraryGroupItem
+import com.example.ui.LibraryGroupMode
+import com.example.ui.components.KyoutifyAlbumArt
 import com.example.ui.components.TrackListRow
 import com.example.ui.theme.SoftOutlineVariant
 import com.example.ui.theme.SurfaceCard
+import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextMuted
 
 @Composable
@@ -71,23 +85,34 @@ fun LibraryScreen(
     hasAudioPermission: Boolean,
     searchQuery: String,
     selectedFilter: LibraryFilter,
+    groupMode: LibraryGroupMode,
+    selectedGroupKey: String?,
+    libraryGroups: List<LibraryGroupItem>,
     favoriteIds: Set<Long>,
     trackIdsWithLyrics: Set<Long>,
     onSearchQueryChange: (String) -> Unit,
     onSelectFilter: (LibraryFilter) -> Unit,
+    onSelectGroupMode: (LibraryGroupMode) -> Unit,
+    onSelectGroupKey: (String?) -> Unit,
     onRequestAudioPermission: () -> Unit,
     onImportAudioFiles: () -> Unit,
     onRefreshScan: () -> Unit,
+    onOpenSettings: () -> Unit,
     onShufflePlay: () -> Unit,
     onTrackClick: (Track) -> Unit,
     onToggleFavorite: (Long) -> Unit,
     onPlayNext: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onEditLyrics: (Track) -> Unit,
-    bottomContentPadding: androidx.compose.ui.unit.Dp,
+    onEditMetadata: (Track) -> Unit,
+    bottomContentPadding: Dp,
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
+
+    BackHandler(enabled = groupMode != LibraryGroupMode.SONGS && selectedGroupKey != null) {
+        onSelectGroupKey(null)
+    }
 
     Column(
         modifier = modifier
@@ -119,7 +144,20 @@ fun LibraryScreen(
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("open_theme_backup_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Palette,
+                        contentDescription = "Tema dan cadangan data",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
                 IconButton(
                     onClick = onImportAudioFiles,
                     modifier = Modifier
@@ -164,7 +202,7 @@ fun LibraryScreen(
             onValueChange = onSearchQueryChange,
             placeholder = {
                 Text(
-                    text = "Cari lagu, artis, atau album…",
+                    text = "Cari lagu, artis, album, atau folder…",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextMuted
                 )
@@ -204,44 +242,110 @@ fun LibraryScreen(
                 .testTag("library_search_input")
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // Filter Chips + Shuffle Action
+        // Grouping Mode Chips (Lagu, Artis, Album, Folder)
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            items(LibraryFilter.entries) { filter ->
-                val selected = selectedFilter == filter
+            items(LibraryGroupMode.entries) { mode ->
+                val selected = groupMode == mode
                 FilterChip(
                     selected = selected,
-                    onClick = { onSelectFilter(filter) },
-                    label = { Text(filter.label) },
+                    onClick = { onSelectGroupMode(mode) },
+                    label = { Text(mode.label) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
                     ),
-                    modifier = Modifier.testTag("filter_chip_${filter.name.lowercase()}")
+                    modifier = Modifier.testTag("group_mode_${mode.name.lowercase()}")
                 )
             }
+        }
 
-            if (tracks.isNotEmpty()) {
-                item {
-                    FilledTonalButton(
-                        onClick = onShufflePlay,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        // Secondary Filter Chips + Shuffle Action when viewing tracks
+        val showingTracksView = groupMode == LibraryGroupMode.SONGS || selectedGroupKey != null
+        if (showingTracksView) {
+            Spacer(modifier = Modifier.height(6.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(LibraryFilter.entries) { filter ->
+                    val selected = selectedFilter == filter
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectFilter(filter) },
+                        label = { Text(filter.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier.testTag("filter_chip_${filter.name.lowercase()}")
+                    )
+                }
+
+                if (tracks.isNotEmpty()) {
+                    item {
+                        FilledTonalButton(
+                            onClick = onShufflePlay,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .height(34.dp)
+                                .testTag("shuffle_all_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shuffle,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Acak", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Group Drill-down Header
+        if (groupMode != LibraryGroupMode.SONGS && selectedGroupKey != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = SurfaceElevated,
+                border = BorderStroke(0.5.dp, SoftOutlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { onSelectGroupKey(null) },
                         modifier = Modifier
-                            .height(34.dp)
-                            .testTag("shuffle_all_button")
+                            .minimumInteractiveComponentSize()
+                            .testTag("group_back_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Shuffle,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Kembali ke daftar ${groupMode.label}"
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Acak", style = MaterialTheme.typography.labelLarge)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = selectedGroupKey,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${groupMode.label} • ${tracks.size} lagu",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
@@ -260,6 +364,41 @@ fun LibraryScreen(
                 onSecondaryClick = onImportAudioFiles,
                 primaryTag = "grant_permission_button"
             )
+        } else if (groupMode != LibraryGroupMode.SONGS && selectedGroupKey == null) {
+            if (libraryGroups.isEmpty()) {
+                val isFiltering = searchQuery.isNotBlank()
+                EmptyOrPermissionCard(
+                    title = if (isFiltering) "${groupMode.label} tidak ditemukan" else "Belum ada lagu terdeteksi",
+                    subtitle = if (isFiltering) {
+                        "Coba kata kunci lain untuk mencari ${groupMode.label.lowercase()}."
+                    } else {
+                        "Tambahkan file musik dari folder penyimpananmu atau pindai ulang perangkat."
+                    },
+                    primaryLabel = if (isFiltering) "Reset Pencarian" else "Pilih File Audio",
+                    onPrimaryClick = {
+                        if (isFiltering) onSearchQueryChange("") else onImportAudioFiles()
+                    },
+                    secondaryLabel = if (isFiltering) null else "Pindai Ulang",
+                    onSecondaryClick = if (isFiltering) null else onRefreshScan,
+                    primaryTag = "empty_group_primary_button"
+                )
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = bottomContentPadding + 16.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("library_group_list")
+                ) {
+                    items(libraryGroups, key = { "${groupMode.name}_${it.name}" }) { group ->
+                        LibraryGroupRow(
+                            group = group,
+                            mode = groupMode,
+                            onClick = { onSelectGroupKey(group.name) }
+                        )
+                    }
+                }
+            }
         } else if (tracks.isEmpty()) {
             val isFiltering = searchQuery.isNotBlank() || selectedFilter != LibraryFilter.ALL
             EmptyOrPermissionCard(
@@ -301,10 +440,86 @@ fun LibraryScreen(
                         onToggleFavorite = { onToggleFavorite(track.id) },
                         onPlayNext = { onPlayNext(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
-                        onEditLyrics = { onEditLyrics(track) }
+                        onEditLyrics = { onEditLyrics(track) },
+                        onEditMetadata = { onEditMetadata(track) }
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LibraryGroupRow(
+    group: LibraryGroupItem,
+    mode: LibraryGroupMode,
+    onClick: () -> Unit
+) {
+    val fallbackIcon = when (mode) {
+        LibraryGroupMode.ARTISTS -> Icons.Rounded.Person
+        LibraryGroupMode.ALBUMS -> Icons.Rounded.Album
+        LibraryGroupMode.FOLDERS -> Icons.Rounded.Folder
+        LibraryGroupMode.SONGS -> Icons.Rounded.Album
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag("group_row_${group.name}"),
+        shape = RoundedCornerShape(18.dp),
+        color = SurfaceCard.copy(alpha = 0.72f),
+        border = BorderStroke(0.5.dp, SoftOutlineVariant.copy(alpha = 0.7f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (group.coverArtworkUri != null && mode != LibraryGroupMode.FOLDERS) {
+                KyoutifyAlbumArt(
+                    artworkUri = group.coverArtworkUri,
+                    contentDescription = "Sampul ${group.name}",
+                    size = 50.dp,
+                    shape = RoundedCornerShape(12.dp)
+                )
+            } else {
+                Surface(
+                    modifier = Modifier.size(50.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                ) {
+                    Icon(
+                        imageVector = fallbackIcon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = group.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${group.trackCount} lagu",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = "Buka ${group.name}",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

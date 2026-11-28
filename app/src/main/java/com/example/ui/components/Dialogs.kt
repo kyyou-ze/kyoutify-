@@ -1,8 +1,14 @@
 package com.example.ui.components
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,12 +19,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -29,11 +41,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,11 +58,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.LrcParser
 import com.example.model.PlaylistSummary
 import com.example.model.Track
+import com.example.ui.theme.KyoutifyAccentTheme
 import com.example.ui.theme.SoftOutlineVariant
 import com.example.ui.theme.SurfaceCard
 import com.example.ui.theme.SurfaceElevated
@@ -235,6 +254,15 @@ fun LyricsEditorDialog(
     onSave: (String) -> Unit
 ) {
     var lrcText by remember(initialRawLrc) { mutableStateOf(initialRawLrc) }
+    var tapSyncMode by remember { mutableStateOf(false) }
+
+    val strippedLines = remember(lrcText) {
+        lrcText.lines()
+            .map { it.replace(Regex("""\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?]"""), "").trim() }
+            .filter { it.isNotBlank() }
+    }
+    var syncCursor by remember(tapSyncMode) { mutableIntStateOf(0) }
+    val stampedLines = remember(tapSyncMode) { mutableStateListOf<String>() }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -256,64 +284,143 @@ fun LyricsEditorDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onImportLrcFile,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("import_lrc_button")
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = !tapSyncMode,
+                        onClick = { tapSyncMode = false },
+                        shape = SegmentedButtonDefaults.itemShape(0, 2)
                     ) {
-                        Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Impor .lrc", maxLines = 1)
+                        Text("Tulis / Edit")
                     }
-                    FilledTonalButton(
+                    SegmentedButton(
+                        selected = tapSyncMode,
                         onClick = {
-                            val stamp = LrcParser.formatTimestamp(currentPlaybackPositionMs)
-                            lrcText = if (lrcText.isBlank()) {
-                                "$stamp "
-                            } else {
-                                "$lrcText\n$stamp "
-                            }
+                            stampedLines.clear()
+                            syncCursor = 0
+                            tapSyncMode = true
                         },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("insert_timestamp_button")
+                        shape = SegmentedButtonDefaults.itemShape(1, 2)
                     ) {
-                        Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("+ Waktu", maxLines = 1)
+                        Text("Ketuk Sinkron")
                     }
                 }
 
-                OutlinedTextField(
-                    value = lrcText,
-                    onValueChange = { lrcText = it },
-                    label = { Text("Format LRC atau teks lirik") },
-                    placeholder = {
-                        Text("[00:12.40]Baris pertama lirik\n[00:18.00]Baris kedua lirik")
-                    },
-                    minLines = 6,
-                    maxLines = 10,
-                    textStyle = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("lyrics_text_input")
-                )
+                if (!tapSyncMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onImportLrcFile,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("import_lrc_button")
+                        ) {
+                            Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Impor .lrc", maxLines = 1)
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                val stamp = LrcParser.formatTimestamp(currentPlaybackPositionMs)
+                                lrcText = if (lrcText.isBlank()) "$stamp " else "$lrcText\n$stamp "
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("insert_timestamp_button")
+                        ) {
+                            Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("+ Waktu", maxLines = 1)
+                        }
+                    }
 
-                Text(
-                    text = "Tip: Gunakan tag [mm:ss.xx] agar lirik berjalan otomatis mengikuti lagu.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                    OutlinedTextField(
+                        value = lrcText,
+                        onValueChange = { lrcText = it },
+                        label = { Text("Format LRC atau teks lirik") },
+                        placeholder = {
+                            Text("[00:12.40]Baris pertama lirik\n[00:18.00]Baris kedua lirik")
+                        },
+                        minLines = 6,
+                        maxLines = 9,
+                        textStyle = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("lyrics_text_input")
+                    )
+                } else {
+                    if (strippedLines.isEmpty()) {
+                        Text(
+                            text = "Tempel dulu teks lirik (satu baris per kalimat) di tab \"Tulis / Edit\", lalu kembali ke sini untuk menyinkronkannya sambil memutar lagu.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        val activeLine = strippedLines.getOrNull(syncCursor)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = SurfaceCard,
+                            border = BorderStroke(0.5.dp, SoftOutlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = if (activeLine != null) {
+                                        "Baris ${syncCursor + 1} dari ${strippedLines.size}"
+                                    } else {
+                                        "Semua baris selesai disinkronkan!"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = activeLine ?: "Ketuk Simpan Lirik untuk menerapkan.",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                if (syncCursor < strippedLines.size) {
+                                    val stamp = LrcParser.formatTimestamp(currentPlaybackPositionMs)
+                                    stampedLines.add("$stamp${strippedLines[syncCursor]}")
+                                    syncCursor++
+                                    if (syncCursor >= strippedLines.size) {
+                                        lrcText = stampedLines.joinToString("\n")
+                                    }
+                                }
+                            },
+                            enabled = syncCursor < strippedLines.size,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("tap_stamp_button")
+                        ) {
+                            Icon(Icons.Rounded.TouchApp, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Ketuk Saat Baris Ini Dinyanyikan")
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSave(lrcText) },
+                onClick = {
+                    val finalRaw = if (tapSyncMode && stampedLines.isNotEmpty()) {
+                        stampedLines.joinToString("\n")
+                    } else {
+                        lrcText
+                    }
+                    onSave(finalRaw)
+                },
                 colors = ButtonDefaults.buttonColors(),
                 modifier = Modifier.testTag("save_lyrics_button")
             ) {
@@ -326,4 +433,231 @@ fun LyricsEditorDialog(
             }
         }
     )
+}
+
+@Composable
+fun TrackTagEditorDialog(
+    track: Track,
+    onDismiss: () -> Unit,
+    onSave: (title: String, artist: String, album: String, pickedCoverUri: Uri?) -> Unit
+) {
+    var title by remember(track.id) { mutableStateOf(track.title) }
+    var artist by remember(track.id) { mutableStateOf(track.artist) }
+    var album by remember(track.id) { mutableStateOf(track.album) }
+    var pickedCoverUri by remember(track.id) { mutableStateOf<Uri?>(null) }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            pickedCoverUri = uri
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceElevated,
+        title = {
+            Text("Edit Info & Sampul", style = MaterialTheme.typography.headlineSmall)
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    KyoutifyAlbumArt(
+                        artworkUri = pickedCoverUri?.toString() ?: track.artworkUri,
+                        contentDescription = "Pratinjau sampul",
+                        size = 68.dp,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            photoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("pick_album_art_button")
+                    ) {
+                        Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Pilih Sampul")
+                    }
+                }
+
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Judul lagu") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = artist,
+                    onValueChange = { artist = it },
+                    label = { Text("Artis") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = album,
+                    onValueChange = { album = it },
+                    label = { Text("Album") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(title, artist, album, pickedCoverUri) },
+                enabled = title.isNotBlank(),
+                modifier = Modifier.testTag("save_tag_button")
+            ) {
+                Text("Simpan")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal")
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ThemeAndBackupSheet(
+    currentTheme: KyoutifyAccentTheme,
+    onSelectTheme: (KyoutifyAccentTheme) -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceElevated
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = "Tampilan & Cadangan",
+                style = MaterialTheme.typography.titleLarge
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Palet Aksen Lembut",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    KyoutifyAccentTheme.entries.forEach { theme ->
+                        val selected = theme == currentTheme
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onSelectTheme(theme) }
+                                .testTag("accent_theme_${theme.name.lowercase()}"),
+                            shape = RoundedCornerShape(14.dp),
+                            color = SurfaceCard,
+                            border = BorderStroke(
+                                if (selected) 1.5.dp else 0.5.dp,
+                                if (selected) theme.primary else SoftOutlineVariant
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(theme.primary),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = theme.onPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = theme.displayName.substringBefore(" "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Cadangkan & Pulihkan Data Lokal",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = {
+                            onDismiss()
+                            onExportBackup()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("export_backup_button")
+                    ) {
+                        Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Ekspor .json")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onImportBackup()
+                        },
+                        border = BorderStroke(1.dp, SoftOutlineVariant),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("import_backup_button")
+                    ) {
+                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Impor .json")
+                    }
+                }
+                Text(
+                    text = "Mencadangkan playlist kustom, lagu disukai, lirik .lrc, dan editan metadata.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
 }

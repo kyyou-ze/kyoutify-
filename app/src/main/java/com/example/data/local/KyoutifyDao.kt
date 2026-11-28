@@ -12,8 +12,14 @@ interface KyoutifyDao {
     @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
     fun observePlaylists(): Flow<List<PlaylistEntity>>
 
+    @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
+    suspend fun getPlaylistsSnapshot(): List<PlaylistEntity>
+
     @Query("SELECT * FROM playlist_tracks ORDER BY position ASC, addedAt ASC")
     fun observeAllPlaylistTracks(): Flow<List<PlaylistTrackCrossRef>>
+
+    @Query("SELECT * FROM playlist_tracks ORDER BY position ASC, addedAt ASC")
+    suspend fun getAllPlaylistTracksSnapshot(): List<PlaylistTrackCrossRef>
 
     @Query("SELECT * FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY position ASC, addedAt ASC")
     fun observePlaylistTracks(playlistId: Long): Flow<List<PlaylistTrackCrossRef>>
@@ -49,14 +55,17 @@ interface KyoutifyDao {
     @Query("SELECT trackId FROM favorite_tracks ORDER BY addedAt DESC")
     fun observeFavoriteTrackIds(): Flow<List<Long>>
 
+    @Query("SELECT trackId FROM favorite_tracks ORDER BY addedAt DESC")
+    suspend fun getFavoriteIdsSnapshot(): List<Long>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun addFavorite(entity: FavoriteTrackEntity)
 
     @Query("DELETE FROM favorite_tracks WHERE trackId = :trackId")
     suspend fun removeFavorite(trackId: Long)
 
-    @Query("SELECT * FROM track_lyrics WHERE trackId = :trackId LIMIT 1")
-    fun observeLyrics(trackId: Long): Flow<TrackLyricsEntity?>
+    @Query("SELECT * FROM track_lyrics")
+    suspend fun getAllLyricsSnapshot(): List<TrackLyricsEntity>
 
     @Query("SELECT * FROM track_lyrics WHERE trackId = :trackId LIMIT 1")
     suspend fun getLyricsSync(trackId: Long): TrackLyricsEntity?
@@ -75,4 +84,34 @@ interface KyoutifyDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertImportedTrack(track: ImportedTrackEntity)
+
+    // Metadata overrides (Tag Editor)
+    @Query("SELECT * FROM track_metadata_overrides")
+    fun observeAllMetadataOverrides(): Flow<List<TrackMetadataOverrideEntity>>
+
+    @Query("SELECT * FROM track_metadata_overrides")
+    suspend fun getAllMetadataOverridesSnapshot(): List<TrackMetadataOverrideEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveMetadataOverride(entity: TrackMetadataOverrideEntity)
+
+    @Query("DELETE FROM track_metadata_overrides WHERE trackId = :trackId")
+    suspend fun deleteMetadataOverride(trackId: Long)
+
+    // Listening stats
+    @Query("SELECT * FROM track_play_stats")
+    fun observePlayStats(): Flow<List<TrackPlayStatsEntity>>
+
+    @Query("SELECT * FROM track_play_stats WHERE trackId = :trackId LIMIT 1")
+    suspend fun getPlayStatsForTrack(trackId: Long): TrackPlayStatsEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlayStats(stats: TrackPlayStatsEntity)
+
+    // Device audio profiles
+    @Query("SELECT * FROM device_audio_profiles WHERE outputType = :outputType LIMIT 1")
+    suspend fun getDeviceProfile(outputType: String): DeviceAudioProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveDeviceProfile(profile: DeviceAudioProfileEntity)
 }

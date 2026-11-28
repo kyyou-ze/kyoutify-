@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AudioMixerState
 import com.example.model.EqualizerPreset
+import com.example.ui.theme.KyoutifyAccentTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -31,6 +32,14 @@ class MixerPreferencesDataStore(private val context: Context) {
         val VIRTUALIZER = intPreferencesKey("virtualizer")
         val SPEED = floatPreferencesKey("playback_speed")
         val PITCH = floatPreferencesKey("playback_pitch")
+        val AUTO_LEVEL = booleanPreferencesKey("auto_level")
+        val CROSSFADE_SEC = intPreferencesKey("crossfade_seconds")
+        val AUTO_DEVICE_PROFILE = booleanPreferencesKey("auto_device_profile")
+        val AMBIENT_RAIN = floatPreferencesKey("ambient_rain")
+        val AMBIENT_CAFE = floatPreferencesKey("ambient_cafe")
+        val AMBIENT_FIRE = floatPreferencesKey("ambient_fire")
+        val AMBIENT_VINYL = floatPreferencesKey("ambient_vinyl")
+        val ACCENT_THEME = stringPreferencesKey("accent_theme")
     }
 
     val mixerSettingsFlow: Flow<AudioMixerState> = context.mixerDataStore.data.map { prefs ->
@@ -41,6 +50,9 @@ class MixerPreferencesDataStore(private val context: Context) {
         val bands = bandsRaw?.split(",")?.mapNotNull { it.toIntOrNull() }
             ?.takeIf { it.isNotEmpty() }
             ?: preset.bandOffsetsMb
+        val themeName = prefs[Keys.ACCENT_THEME] ?: KyoutifyAccentTheme.SAGE.name
+        val theme = KyoutifyAccentTheme.entries.firstOrNull { it.name == themeName }
+            ?: KyoutifyAccentTheme.SAGE
 
         AudioMixerState(
             eqEnabled = prefs[Keys.EQ_ENABLED] ?: true,
@@ -52,7 +64,15 @@ class MixerPreferencesDataStore(private val context: Context) {
             bassBoostStrength = prefs[Keys.BASS_BOOST] ?: 0,
             virtualizerStrength = prefs[Keys.VIRTUALIZER] ?: 0,
             playbackSpeed = prefs[Keys.SPEED] ?: 1.0f,
-            playbackPitch = prefs[Keys.PITCH] ?: 1.0f
+            playbackPitch = prefs[Keys.PITCH] ?: 1.0f,
+            autoLevelEnabled = prefs[Keys.AUTO_LEVEL] ?: false,
+            crossfadeSeconds = prefs[Keys.CROSSFADE_SEC] ?: 0,
+            autoDeviceProfileEnabled = prefs[Keys.AUTO_DEVICE_PROFILE] ?: true,
+            ambientRainVolume = prefs[Keys.AMBIENT_RAIN] ?: 0f,
+            ambientCafeVolume = prefs[Keys.AMBIENT_CAFE] ?: 0f,
+            ambientFireVolume = prefs[Keys.AMBIENT_FIRE] ?: 0f,
+            ambientVinylVolume = prefs[Keys.AMBIENT_VINYL] ?: 0f,
+            accentTheme = theme
         )
     }
 
@@ -68,6 +88,14 @@ class MixerPreferencesDataStore(private val context: Context) {
             prefs[Keys.VIRTUALIZER] = state.virtualizerStrength
             prefs[Keys.SPEED] = state.playbackSpeed
             prefs[Keys.PITCH] = state.playbackPitch
+            prefs[Keys.AUTO_LEVEL] = state.autoLevelEnabled
+            prefs[Keys.CROSSFADE_SEC] = state.crossfadeSeconds
+            prefs[Keys.AUTO_DEVICE_PROFILE] = state.autoDeviceProfileEnabled
+            prefs[Keys.AMBIENT_RAIN] = state.ambientRainVolume
+            prefs[Keys.AMBIENT_CAFE] = state.ambientCafeVolume
+            prefs[Keys.AMBIENT_FIRE] = state.ambientFireVolume
+            prefs[Keys.AMBIENT_VINYL] = state.ambientVinylVolume
+            prefs[Keys.ACCENT_THEME] = state.accentTheme.name
         }
     }
 }

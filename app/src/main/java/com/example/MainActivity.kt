@@ -10,6 +10,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.playback.KyoutifyPlaybackService
 import com.example.ui.KyoutifyApp
 import com.example.ui.KyoutifyViewModel
@@ -33,7 +34,8 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
 
         setContent {
-            KyoutifyTheme {
+            val mixerState by viewModel.mixerState.collectAsStateWithLifecycle()
+            KyoutifyTheme(accentTheme = mixerState.accentTheme) {
                 KyoutifyApp(
                     viewModel = viewModel,
                     openNowPlayingSignal = openNowPlayingSignal

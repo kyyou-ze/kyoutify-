@@ -10,8 +10,11 @@ data class Track(
     val contentUri: String,
     val artworkUri: String?,
     val filePath: String? = null,
+    val folderName: String = "Penyimpanan",
     val dateAdded: Long = 0L,
-    val isImported: Boolean = false
+    val isImported: Boolean = false,
+    val playCount: Int = 0,
+    val lastPlayedAt: Long = 0L
 )
 
 fun formatDuration(durationMs: Long): String {

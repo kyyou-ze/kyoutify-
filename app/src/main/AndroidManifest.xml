@@ -46,6 +46,20 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name=".playback.KyoutifyWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.kyoutify.WIDGET_PLAY_PAUSE" />
+                <action android:name="com.example.kyoutify.WIDGET_NEXT" />
+                <action android:name="com.example.kyoutify.WIDGET_PREV" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/kyoutify_widget_info" />
+        </receiver>
     </application>
 
 </manifest>

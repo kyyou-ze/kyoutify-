@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -79,11 +80,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
@@ -94,7 +99,6 @@ import com.example.model.formatDuration
 import com.example.playback.PlaybackUiState
 import com.example.ui.theme.BgDeep
 import com.example.ui.theme.FrauncesFontFamily
-import com.example.ui.theme.SageContainer
 import com.example.ui.theme.SoftOutlineVariant
 import com.example.ui.theme.SurfaceBase
 import com.example.ui.theme.SurfaceCard
@@ -106,6 +110,7 @@ import com.example.ui.theme.TextMuted
 fun NowPlayingScreen(
     playbackState: PlaybackUiState,
     lyrics: LyricsData,
+    visualizerBars: List<Float>,
     isFavorite: Boolean,
     onCollapse: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -139,7 +144,7 @@ fun NowPlayingScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        SageContainer.copy(alpha = 0.52f),
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                         SurfaceBase,
                         BgDeep
                     )
@@ -153,7 +158,6 @@ fun NowPlayingScreen(
                 .fillMaxSize()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
-            // Top bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -232,16 +236,15 @@ fun NowPlayingScreen(
 
             playbackState.sleepTimerRemainingMs?.let { remaining ->
                 Text(
-                    text = "Timer tidur: ${formatDuration(remaining)}",
+                    text = "Timer tidur (fade-out 10d): ${formatDuration(remaining)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Main content area: adaptive side-by-side on large tablets or switcher on handhelds
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
                 val availableWidth = maxWidth
                 val isWide = availableWidth >= 700.dp
@@ -252,11 +255,20 @@ fun NowPlayingScreen(
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
+                        Column(
                             modifier = Modifier.weight(1f),
-                            contentAlignment = Alignment.Center
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            CoverArtHero(track = track, maxArtSize = 320.dp)
+                            CoverArtHero(track = track, maxArtSize = 300.dp)
+                            Spacer(modifier = Modifier.height(14.dp))
+                            SoftWaveformVisualizer(
+                                bars = visualizerBars,
+                                isPlaying = playbackState.isPlaying,
+                                modifier = Modifier
+                                    .fillMaxWidth(0.85f)
+                                    .height(34.dp)
+                            )
                         }
                         Box(modifier = Modifier.weight(1f)) {
                             SyncedLyricsPanel(
@@ -275,13 +287,23 @@ fun NowPlayingScreen(
                         label = "now_playing_content"
                     ) { lyricsMode ->
                         if (!lyricsMode) {
-                            Box(
+                            Column(
                                 modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
                             ) {
                                 CoverArtHero(
                                     track = track,
-                                    maxArtSize = (availableWidth - 48.dp).coerceAtMost(320.dp)
+                                    maxArtSize = (availableWidth - 56.dp).coerceAtMost(290.dp)
+                                )
+                                Spacer(modifier = Modifier.height(14.dp))
+                                SoftWaveformVisualizer(
+                                    bars = visualizerBars,
+                                    isPlaying = playbackState.isPlaying,
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.82f)
+                                        .height(32.dp)
+                                        .testTag("soft_waveform_visualizer")
                                 )
                             }
                         } else {
@@ -298,9 +320,8 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Track Metadata + Favorite + Playlist
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -350,9 +371,8 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // Seek Slider
             val durationMs = playbackState.durationMs.coerceAtLeast(1L)
             var isSeeking by remember { mutableStateOf(false) }
             var sliderDraft by remember { mutableFloatStateOf(0f) }
@@ -399,9 +419,8 @@ fun NowPlayingScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // Transport Controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -446,7 +465,7 @@ fun NowPlayingScreen(
                     IconButton(
                         onClick = onTogglePlayPause,
                         modifier = Modifier
-                            .size(68.dp)
+                            .size(66.dp)
                             .testTag("now_playing_play_pause")
                     ) {
                         Icon(
@@ -492,9 +511,8 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Quick utility pills: Queue & Mixer
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -526,7 +544,7 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 
@@ -609,9 +627,40 @@ fun NowPlayingScreen(
 }
 
 @Composable
+private fun SoftWaveformVisualizer(
+    bars: List<Float>,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+
+    Canvas(modifier = modifier) {
+        val count = bars.size.coerceAtLeast(1)
+        val gap = 4.dp.toPx()
+        val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2.dp.toPx())
+        val centerY = size.height / 2f
+
+        for (i in 0 until count) {
+            val raw = if (isPlaying) bars.getOrElse(i) { 0.1f } else 0.08f
+            val h = (raw.coerceIn(0.08f, 1f) * size.height).coerceAtLeast(4.dp.toPx())
+            val x = i * (barWidth + gap)
+            val top = centerY - h / 2f
+            val color = if (i % 3 == 0) secondary.copy(alpha = 0.65f) else primary.copy(alpha = 0.78f)
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(x, top),
+                size = Size(barWidth, h),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            )
+        }
+    }
+}
+
+@Composable
 private fun CoverArtHero(
     track: Track,
-    maxArtSize: androidx.compose.ui.unit.Dp
+    maxArtSize: Dp
 ) {
     Surface(
         shape = RoundedCornerShape(28.dp),

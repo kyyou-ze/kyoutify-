@@ -9,6 +9,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.example.data.repository.MusicLibraryRepository
 import com.example.model.Track
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -34,7 +35,11 @@ data class PlaybackUiState(
     val sleepTimerRemainingMs: Long? = null
 )
 
-class PlaybackController(private val context: Context) {
+class PlaybackController(
+    private val context: Context,
+    private val repository: MusicLibraryRepository,
+    private val mixerController: AudioMixerController
+) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -46,15 +51,21 @@ class PlaybackController(private val context: Context) {
     private var activeQueue: List<Track> = emptyList()
     private var positionTickerJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var lastRecordedTrackId: Long? = null
+    private var statsAccMs: Long = 0L
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) {
+                mixerController.dspProcessor.masterFadeGain = 1.0f
+            }
             syncStateFromPlayer()
             if (isPlaying) startPositionTicker() else stopPositionTicker()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             syncStateFromPlayer()
+            recordCurrentTrackPlay()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -101,6 +112,7 @@ class PlaybackController(private val context: Context) {
         if (tracks.isEmpty()) return
         val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
         activeQueue = tracks
+        mixerController.dspProcessor.masterFadeGain = 1.0f
 
         val controller = mediaController
         if (controller == null) {
@@ -128,6 +140,17 @@ class PlaybackController(private val context: Context) {
         controller.prepare()
         controller.play()
         syncStateFromPlayer()
+        recordCurrentTrackPlay()
+    }
+
+    private fun recordCurrentTrackPlay() {
+        val track = _uiState.value.currentTrack ?: return
+        if (track.id != lastRecordedTrackId) {
+            lastRecordedTrackId = track.id
+            scope.launch {
+                repository.recordTrackPlayed(track.id)
+            }
+        }
     }
 
     fun addToQueueNext(track: Track) {
@@ -151,6 +174,7 @@ class PlaybackController(private val context: Context) {
         if (controller.isPlaying) {
             controller.pause()
         } else {
+            mixerController.dspProcessor.masterFadeGain = 1.0f
             if (controller.playbackState == Player.STATE_IDLE && activeQueue.isNotEmpty()) {
                 controller.prepare()
             }
@@ -211,6 +235,7 @@ class PlaybackController(private val context: Context) {
 
     fun setSleepTimer(minutes: Int?) {
         sleepTimerJob?.cancel()
+        mixerController.dspProcessor.masterFadeGain = 1.0f
         if (minutes == null || minutes <= 0) {
             _uiState.value = _uiState.value.copy(sleepTimerRemainingMs = null)
             return
@@ -219,15 +244,19 @@ class PlaybackController(private val context: Context) {
         _uiState.value = _uiState.value.copy(sleepTimerRemainingMs = totalMs)
         sleepTimerJob = scope.launch {
             var remaining = totalMs
+            val fadeWindowMs = 10_000L
             while (remaining > 0L && isActive) {
-                delay(1000L)
-                remaining -= 1000L
-                _uiState.value = _uiState.value.copy(
-                    sleepTimerRemainingMs = remaining.coerceAtLeast(0L)
-                )
+                delay(500L)
+                remaining = (remaining - 500L).coerceAtLeast(0L)
+                if (remaining <= fadeWindowMs) {
+                    val gain = (remaining.toFloat() / fadeWindowMs.toFloat()).coerceIn(0f, 1f)
+                    mixerController.dspProcessor.masterFadeGain = gain
+                }
+                _uiState.value = _uiState.value.copy(sleepTimerRemainingMs = remaining)
             }
             if (isActive) {
                 mediaController?.pause()
+                mixerController.dspProcessor.masterFadeGain = 1.0f
                 _uiState.value = _uiState.value.copy(sleepTimerRemainingMs = null)
             }
         }
@@ -274,6 +303,17 @@ class PlaybackController(private val context: Context) {
                         positionMs = pos,
                         durationMs = dur
                     )
+                    if (controller.isPlaying) {
+                        statsAccMs += 120L
+                        if (statsAccMs >= 5000L) {
+                            val trackId = _uiState.value.currentTrack?.id
+                            val delta = statsAccMs
+                            statsAccMs = 0L
+                            if (trackId != null) {
+                                launch { repository.addListeningDuration(trackId, delta) }
+                            }
+                        }
+                    }
                 }
                 delay(120L)
             }

@@ -13,23 +13,21 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -72,13 +70,14 @@ import com.example.ui.components.LyricsEditorDialog
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.NowPlayingScreen
 import com.example.ui.components.PlaylistEditorDialog
+import com.example.ui.components.ThemeAndBackupSheet
+import com.example.ui.components.TrackTagEditorDialog
 import com.example.ui.navigation.KyoutifyRoute
 import com.example.ui.screens.AudioMixerScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.PlaylistDetailScreen
 import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.theme.BgDeep
-import com.example.ui.theme.SageContainer
 import com.example.ui.theme.SurfaceBase
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -97,11 +96,16 @@ fun KyoutifyApp(
     val filteredTracks by viewModel.filteredTracks.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
+    val groupMode by viewModel.groupMode.collectAsStateWithLifecycle()
+    val selectedGroupKey by viewModel.selectedGroupKey.collectAsStateWithLifecycle()
+    val libraryGroups by viewModel.libraryGroups.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
     val trackIdsWithLyrics by viewModel.trackIdsWithLyrics.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val listeningStats by viewModel.listeningStats.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val mixerState by viewModel.mixerState.collectAsStateWithLifecycle()
+    val visualizerBars by viewModel.visualizerBars.collectAsStateWithLifecycle()
     val currentLyrics by viewModel.currentLyrics.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
 
@@ -164,12 +168,44 @@ fun KyoutifyApp(
         trackForLrcImport = null
     }
 
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportBackup(uri) { ok ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (ok) "Cadangan Kyoutify berhasil diekspor"
+                        else "Gagal mengekspor cadangan"
+                    )
+                }
+            }
+        }
+    }
+
+    val backupImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importBackup(uri) { restored ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (restored >= 0) "$restored item cadangan berhasil dipulihkan"
+                        else "File cadangan tidak valid"
+                    )
+                }
+            }
+        }
+    }
+
     var showSplash by remember { mutableStateOf(true) }
     var showNowPlaying by remember { mutableStateOf(false) }
     var trackForPlaylistSheet by remember { mutableStateOf<Track?>(null) }
     var pendingTrackForNewPlaylist by remember { mutableStateOf<Track?>(null) }
     var showQuickCreatePlaylistDialog by remember { mutableStateOf(false) }
     var trackForLyricsEditor by remember { mutableStateOf<Track?>(null) }
+    var trackForTagEditor by remember { mutableStateOf<Track?>(null) }
+    var showThemeBackupSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (hasAudioPermission) {
@@ -214,7 +250,7 @@ fun KyoutifyApp(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        SageContainer.copy(alpha = 0.22f),
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f),
                         BgDeep,
                         BgDeep
                     )
@@ -254,7 +290,7 @@ fun KyoutifyApp(
                         onClick = { navigateToTopTab(KyoutifyRoute.Playlists) },
                         icon = {
                             Icon(
-                                if (isPlaylistsTab) Icons.Rounded.QueueMusic else Icons.Outlined.QueueMusic,
+                                if (isPlaylistsTab) Icons.AutoMirrored.Rounded.QueueMusic else Icons.AutoMirrored.Outlined.QueueMusic,
                                 contentDescription = "Playlist"
                             )
                         },
@@ -318,7 +354,7 @@ fun KyoutifyApp(
                                 onClick = { navigateToTopTab(KyoutifyRoute.Playlists) },
                                 icon = {
                                     Icon(
-                                        if (isPlaylistsTab) Icons.Rounded.QueueMusic else Icons.Outlined.QueueMusic,
+                                        if (isPlaylistsTab) Icons.AutoMirrored.Rounded.QueueMusic else Icons.AutoMirrored.Outlined.QueueMusic,
                                         contentDescription = "Playlist"
                                     )
                                 },
@@ -371,15 +407,21 @@ fun KyoutifyApp(
                                 hasAudioPermission = hasAudioPermission,
                                 searchQuery = searchQuery,
                                 selectedFilter = selectedFilter,
+                                groupMode = groupMode,
+                                selectedGroupKey = selectedGroupKey,
+                                libraryGroups = libraryGroups,
                                 favoriteIds = favoriteIds,
                                 trackIdsWithLyrics = trackIdsWithLyrics,
                                 onSearchQueryChange = viewModel::updateSearchQuery,
                                 onSelectFilter = viewModel::selectFilter,
+                                onSelectGroupMode = viewModel::selectGroupMode,
+                                onSelectGroupKey = viewModel::selectGroupKey,
                                 onRequestAudioPermission = requestPermissionsFlow,
                                 onImportAudioFiles = {
                                     audioFilePickerLauncher.launch(arrayOf("audio/*"))
                                 },
                                 onRefreshScan = viewModel::scanDeviceMusic,
+                                onOpenSettings = { showThemeBackupSheet = true },
                                 onShufflePlay = { viewModel.shuffleAndPlay(filteredTracks) },
                                 onTrackClick = { track ->
                                     viewModel.playTrack(track, filteredTracks)
@@ -393,6 +435,7 @@ fun KyoutifyApp(
                                 },
                                 onAddToPlaylist = { track -> trackForPlaylistSheet = track },
                                 onEditLyrics = { track -> trackForLyricsEditor = track },
+                                onEditMetadata = { track -> trackForTagEditor = track },
                                 bottomContentPadding = bottomOverlayPadding
                             )
                         }
@@ -403,13 +446,20 @@ fun KyoutifyApp(
                             }
                             PlaylistsScreen(
                                 playlists = playlists,
+                                allTracks = allTracks,
                                 favoriteTracks = favoriteTracks,
+                                listeningStats = listeningStats,
                                 onOpenPlaylist = { playlistId ->
                                     navController.navigate(KyoutifyRoute.PlaylistDetail(playlistId))
                                 },
                                 onPlayFavorites = {
                                     favoriteTracks.firstOrNull()?.let { first ->
                                         viewModel.playTrack(first, favoriteTracks)
+                                    }
+                                },
+                                onPlayTrackList = { trackList ->
+                                    trackList.firstOrNull()?.let { first ->
+                                        viewModel.playTrack(first, trackList)
                                     }
                                 },
                                 onCreatePlaylist = viewModel::createPlaylist,
@@ -448,6 +498,7 @@ fun KyoutifyApp(
                                 onPlayNext = viewModel::playNext,
                                 onAddToOtherPlaylist = { track -> trackForPlaylistSheet = track },
                                 onEditLyrics = { track -> trackForLyricsEditor = track },
+                                onEditMetadata = { track -> trackForTagEditor = track },
                                 bottomContentPadding = bottomOverlayPadding
                             )
                         }
@@ -465,6 +516,14 @@ fun KyoutifyApp(
                                 onVirtualizerChange = viewModel::setVirtualizer,
                                 onPlaybackSpeedChange = viewModel::setPlaybackSpeed,
                                 onPlaybackPitchChange = viewModel::setPlaybackPitch,
+                                onAutoLevelChange = viewModel::setAutoLevelEnabled,
+                                onCrossfadeChange = viewModel::setCrossfadeSeconds,
+                                onAutoDeviceProfileChange = viewModel::setAutoDeviceProfileEnabled,
+                                onAmbientRainChange = viewModel::setAmbientRainVolume,
+                                onAmbientCafeChange = viewModel::setAmbientCafeVolume,
+                                onAmbientFireChange = viewModel::setAmbientFireVolume,
+                                onAmbientVinylChange = viewModel::setAmbientVinylVolume,
+                                onOpenThemeBackup = { showThemeBackupSheet = true },
                                 onResetAll = viewModel::resetMixer,
                                 bottomContentPadding = bottomOverlayPadding
                             )
@@ -513,6 +572,7 @@ fun KyoutifyApp(
                 NowPlayingScreen(
                     playbackState = playbackState,
                     lyrics = currentLyrics,
+                    visualizerBars = visualizerBars,
                     isFavorite = activeTrack.id in favoriteIds,
                     onCollapse = { showNowPlaying = false },
                     onTogglePlayPause = viewModel::togglePlayPause,
@@ -608,6 +668,34 @@ fun KyoutifyApp(
                     snackbarHostState.showSnackbar("Lirik tersinkron disimpan")
                 }
             }
+        )
+    }
+
+    trackForTagEditor?.let { track ->
+        TrackTagEditorDialog(
+            track = track,
+            onDismiss = { trackForTagEditor = null },
+            onSave = { title, artist, album, pickedCoverUri ->
+                viewModel.saveTrackMetadataOverride(track, title, artist, album, pickedCoverUri)
+                trackForTagEditor = null
+                scope.launch {
+                    snackbarHostState.showSnackbar("Info & sampul lagu diperbarui")
+                }
+            }
+        )
+    }
+
+    if (showThemeBackupSheet) {
+        ThemeAndBackupSheet(
+            currentTheme = mixerState.accentTheme,
+            onSelectTheme = viewModel::setAccentTheme,
+            onExportBackup = {
+                backupExportLauncher.launch("kyoutify_backup.json")
+            },
+            onImportBackup = {
+                backupImportLauncher.launch(arrayOf("application/json", "*/*"))
+            },
+            onDismiss = { showThemeBackupSheet = false }
         )
     }
 }

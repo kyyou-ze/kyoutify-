@@ -11,9 +11,13 @@ class AppContainer(application: Application) {
     private val database by lazy { KyoutifyDatabase.getInstance(application) }
     private val mixerPreferences by lazy { MixerPreferencesDataStore(application) }
 
-    val audioMixerController by lazy { AudioMixerController(mixerPreferences) }
+    val audioMixerController by lazy {
+        AudioMixerController(application, mixerPreferences, database.kyoutifyDao())
+    }
     val musicRepository by lazy { MusicLibraryRepository(application, database.kyoutifyDao()) }
-    val playbackController by lazy { PlaybackController(application) }
+    val playbackController by lazy {
+        PlaybackController(application, musicRepository, audioMixerController)
+    }
 }
 
 class KyoutifyApplication : Application() {

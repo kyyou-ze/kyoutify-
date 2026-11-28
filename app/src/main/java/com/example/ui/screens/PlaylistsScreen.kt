@@ -15,16 +15,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -42,16 +48,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.data.repository.ListeningStatsSummary
 import com.example.model.PlaylistSummary
 import com.example.model.Track
 import com.example.model.formatDuration
 import com.example.ui.components.KyoutifyAlbumArt
 import com.example.ui.components.PlaylistEditorDialog
-import com.example.ui.theme.SandContainer
 import com.example.ui.theme.SoftOutlineVariant
 import com.example.ui.theme.SurfaceCard
 import com.example.ui.theme.SurfaceElevated
@@ -59,9 +66,12 @@ import com.example.ui.theme.SurfaceElevated
 @Composable
 fun PlaylistsScreen(
     playlists: List<PlaylistSummary>,
+    allTracks: List<Track>,
     favoriteTracks: List<Track>,
+    listeningStats: ListeningStatsSummary,
     onOpenPlaylist: (Long) -> Unit,
     onPlayFavorites: () -> Unit,
+    onPlayTrackList: (List<Track>) -> Unit,
     onCreatePlaylist: (name: String, description: String) -> Unit,
     onUpdatePlaylist: (id: Long, name: String, description: String) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
@@ -70,6 +80,10 @@ fun PlaylistsScreen(
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
+
+    val recentlyAddedTracks = remember(allTracks) {
+        allTracks.sortedByDescending { it.dateAdded }.take(25)
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -89,11 +103,62 @@ fun PlaylistsScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Kumpulan lagu pilihan sesuai suasana hatimu",
+                    text = "Kumpulan lagu pilihan & statistik mendengarkan",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(6.dp))
+            }
+
+            // Listening Statistics Card
+            item {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("listening_stats_card"),
+                    shape = RoundedCornerShape(22.dp),
+                    color = SurfaceCard,
+                    border = BorderStroke(0.5.dp, SoftOutlineVariant)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Insights,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Statistik Mendengar",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            StatPill(
+                                label = "Total Putar",
+                                value = "${listeningStats.totalPlays}x",
+                                modifier = Modifier.weight(1f)
+                            )
+                            StatPill(
+                                label = "Durasi",
+                                value = "${listeningStats.totalMinutes} mnt",
+                                modifier = Modifier.weight(1f)
+                            )
+                            StatPill(
+                                label = "Artis Teratas",
+                                value = listeningStats.topArtist ?: "—",
+                                modifier = Modifier.weight(1.3f)
+                            )
+                        }
+                    }
+                }
             }
 
             // Pinned Liked Songs Card
@@ -105,7 +170,7 @@ fun PlaylistsScreen(
                         .clickable(enabled = favoriteTracks.isNotEmpty(), onClick = onPlayFavorites)
                         .testTag("favorites_playlist_card"),
                     shape = RoundedCornerShape(22.dp),
-                    color = SandContainer.copy(alpha = 0.6f),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
                 ) {
                     Row(
@@ -158,12 +223,69 @@ fun PlaylistsScreen(
                 }
             }
 
+            // Smart Auto-Playlists Row
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Koleksi Pintar Otomatis",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    item {
+                        SmartPlaylistChipCard(
+                            title = "Sering Diputar",
+                            subtitle = "${listeningStats.mostPlayedTracks.size} lagu",
+                            icon = Icons.Rounded.Whatshot,
+                            enabled = listeningStats.mostPlayedTracks.isNotEmpty(),
+                            onClick = { onPlayTrackList(listeningStats.mostPlayedTracks) },
+                            testTag = "smart_most_played_card"
+                        )
+                    }
+                    item {
+                        SmartPlaylistChipCard(
+                            title = "Baru Diputar",
+                            subtitle = "${listeningStats.recentlyPlayedTracks.size} lagu",
+                            icon = Icons.Rounded.History,
+                            enabled = listeningStats.recentlyPlayedTracks.isNotEmpty(),
+                            onClick = { onPlayTrackList(listeningStats.recentlyPlayedTracks) },
+                            testTag = "smart_recently_played_card"
+                        )
+                    }
+                    item {
+                        SmartPlaylistChipCard(
+                            title = "Baru Ditambahkan",
+                            subtitle = "${recentlyAddedTracks.size} lagu",
+                            icon = Icons.Rounded.NewReleases,
+                            enabled = recentlyAddedTracks.isNotEmpty(),
+                            onClick = { onPlayTrackList(recentlyAddedTracks) },
+                            testTag = "smart_recently_added_card"
+                        )
+                    }
+                }
+            }
+
             if (playlists.isEmpty()) {
                 item {
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 8.dp),
+                            .padding(top = 4.dp),
                         shape = RoundedCornerShape(22.dp),
                         color = SurfaceCard,
                         border = BorderStroke(0.5.dp, SoftOutlineVariant)
@@ -241,6 +363,86 @@ fun PlaylistsScreen(
                 editingPlaylist = null
             }
         )
+    }
+}
+
+@Composable
+private fun StatPill(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = SurfaceElevated
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun SmartPlaylistChipCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Surface(
+        modifier = Modifier
+            .width(156.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .testTag(testTag),
+        shape = RoundedCornerShape(18.dp),
+        color = SurfaceCard,
+        border = BorderStroke(
+            0.5.dp,
+            if (enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else SoftOutlineVariant
+        )
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(7.dp).size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

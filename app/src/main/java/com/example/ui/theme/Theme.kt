@@ -7,36 +7,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
-private val KyoutifyDarkColorScheme = darkColorScheme(
-    primary = SagePrimary,
-    onPrimary = SageOnPrimary,
-    primaryContainer = SageContainer,
-    onPrimaryContainer = SageOnContainer,
-    secondary = SandSecondary,
-    onSecondary = SandOnSecondary,
-    secondaryContainer = SandContainer,
-    onSecondaryContainer = SandOnContainer,
-    tertiary = SlateTertiary,
-    onTertiary = SlateOnTertiary,
-    tertiaryContainer = SlateContainer,
-    onTertiaryContainer = TextPrimary,
-    background = BgDeep,
-    onBackground = TextPrimary,
-    surface = SurfaceBase,
-    onSurface = TextPrimary,
-    surfaceVariant = SurfaceCard,
-    onSurfaceVariant = TextSecondary,
-    surfaceContainerLowest = BgDeep,
-    surfaceContainerLow = SurfaceBase,
-    surfaceContainer = SurfaceCard,
-    surfaceContainerHigh = SurfaceElevated,
-    surfaceContainerHighest = SurfaceHighest,
-    outline = SoftOutline,
-    outlineVariant = SoftOutlineVariant,
-    error = SoftCoralError,
-    onError = BgDeep
-)
-
 val KyoutifyShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
@@ -47,10 +17,41 @@ val KyoutifyShapes = Shapes(
 
 @Composable
 fun KyoutifyTheme(
+    accentTheme: KyoutifyAccentTheme = KyoutifyAccentTheme.SAGE,
     content: @Composable () -> Unit
 ) {
+    val colorScheme = darkColorScheme(
+        primary = accentTheme.primary,
+        onPrimary = accentTheme.onPrimary,
+        primaryContainer = accentTheme.primaryContainer,
+        onPrimaryContainer = accentTheme.onPrimaryContainer,
+        secondary = accentTheme.secondary,
+        onSecondary = BgDeep,
+        secondaryContainer = accentTheme.secondaryContainer,
+        onSecondaryContainer = TextPrimary,
+        tertiary = SlateTertiary,
+        onTertiary = SlateOnTertiary,
+        tertiaryContainer = SlateContainer,
+        onTertiaryContainer = TextPrimary,
+        background = BgDeep,
+        onBackground = TextPrimary,
+        surface = SurfaceBase,
+        onSurface = TextPrimary,
+        surfaceVariant = SurfaceCard,
+        onSurfaceVariant = TextSecondary,
+        surfaceContainerLowest = BgDeep,
+        surfaceContainerLow = SurfaceBase,
+        surfaceContainer = SurfaceCard,
+        surfaceContainerHigh = SurfaceElevated,
+        surfaceContainerHighest = SurfaceHighest,
+        outline = SoftOutline,
+        outlineVariant = SoftOutlineVariant,
+        error = SoftCoralError,
+        onError = BgDeep
+    )
+
     MaterialTheme(
-        colorScheme = KyoutifyDarkColorScheme,
+        colorScheme = colorScheme,
         typography = KyoutifyTypography,
         shapes = KyoutifyShapes,
         content = content

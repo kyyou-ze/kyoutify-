@@ -75,6 +75,7 @@ fun PlaylistDetailScreen(
     onPlayNext: (Track) -> Unit,
     onAddToOtherPlaylist: (Track) -> Unit,
     onEditLyrics: (Track) -> Unit,
+    onEditMetadata: (Track) -> Unit,
     bottomContentPadding: Dp,
     modifier: Modifier = Modifier
 ) {
@@ -217,6 +218,7 @@ fun PlaylistDetailScreen(
                         onPlayNext = { onPlayNext(track) },
                         onAddToPlaylist = { onAddToOtherPlaylist(track) },
                         onEditLyrics = { onEditLyrics(track) },
+                        onEditMetadata = { onEditMetadata(track) },
                         trailingExtraContent = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (index > 0) {

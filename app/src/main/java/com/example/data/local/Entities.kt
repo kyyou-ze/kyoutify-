@@ -56,3 +56,35 @@ data class ImportedTrackEntity(
     val contentUri: String,
     val addedAt: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "track_metadata_overrides")
+data class TrackMetadataOverrideEntity(
+    @PrimaryKey val trackId: Long,
+    val customTitle: String,
+    val customArtist: String,
+    val customAlbum: String,
+    val customArtworkUri: String? = null,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "track_play_stats")
+data class TrackPlayStatsEntity(
+    @PrimaryKey val trackId: Long,
+    val playCount: Int = 0,
+    val totalListenMs: Long = 0L,
+    val lastPlayedAt: Long = 0L
+)
+
+@Entity(tableName = "device_audio_profiles")
+data class DeviceAudioProfileEntity(
+    @PrimaryKey val outputType: String,
+    val eqEnabled: Boolean,
+    val presetName: String,
+    val bandLevelsCsv: String,
+    val stereoBalance: Float,
+    val isMono: Boolean,
+    val preampDb: Float,
+    val bassBoostStrength: Int,
+    val virtualizerStrength: Int,
+    val autoLevelEnabled: Boolean
+)

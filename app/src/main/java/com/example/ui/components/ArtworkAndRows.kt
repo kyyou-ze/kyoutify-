@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Lyrics
@@ -110,6 +111,7 @@ fun TrackListRow(
     onPlayNext: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onEditLyrics: () -> Unit,
+    onEditMetadata: () -> Unit,
     modifier: Modifier = Modifier,
     trailingExtraContent: (@Composable () -> Unit)? = null
 ) {
@@ -291,6 +293,16 @@ fun TrackListRow(
                         onClick = {
                             menuExpanded = false
                             onEditLyrics()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Edit info & sampul") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Edit, contentDescription = null)
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onEditMetadata()
                         }
                     )
                 }
