@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="kyoutify_bg">#FF121316</color>
+    <color name="kyoutify_surface">#FF1A1C20</color>
+    <color name="kyoutify_sage">#FF9DB8A0</color>
+    <color name="kyoutify_sand">#FFD4B499</color>
+    <color name="kyoutify_ivory">#FFEDEAE4</color>
+</resources>

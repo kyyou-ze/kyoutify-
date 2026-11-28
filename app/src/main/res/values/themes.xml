@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.Kyoutify" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/kyoutify_bg</item>
+        <item name="android:colorBackground">@color/kyoutify_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

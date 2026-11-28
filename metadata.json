@@ -1,0 +1,6 @@
+{
+  "name": "Kyoutify",
+  "description": "Soft dark minimalist local music player with background playback, media notifications, synced lyrics, custom playlists, equalizer, and audio mixer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

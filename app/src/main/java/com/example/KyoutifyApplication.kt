@@ -1,0 +1,27 @@
+package com.example
+
+import android.app.Application
+import com.example.data.local.KyoutifyDatabase
+import com.example.data.local.MixerPreferencesDataStore
+import com.example.data.repository.MusicLibraryRepository
+import com.example.playback.AudioMixerController
+import com.example.playback.PlaybackController
+
+class AppContainer(application: Application) {
+    private val database by lazy { KyoutifyDatabase.getInstance(application) }
+    private val mixerPreferences by lazy { MixerPreferencesDataStore(application) }
+
+    val audioMixerController by lazy { AudioMixerController(mixerPreferences) }
+    val musicRepository by lazy { MusicLibraryRepository(application, database.kyoutifyDao()) }
+    val playbackController by lazy { PlaybackController(application) }
+}
+
+class KyoutifyApplication : Application() {
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+    }
+}
