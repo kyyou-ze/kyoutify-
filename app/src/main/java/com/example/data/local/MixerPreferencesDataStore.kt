@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AudioMixerState
 import com.example.model.EqualizerPreset
@@ -33,6 +34,12 @@ class MixerPreferencesDataStore(private val context: Context) {
         val SPEED = floatPreferencesKey("playback_speed")
         val PITCH = floatPreferencesKey("playback_pitch")
         val AUTO_LEVEL = booleanPreferencesKey("auto_level")
+        val REPLAY_GAIN_ENABLED = booleanPreferencesKey("replay_gain_enabled")
+        val REPLAY_GAIN_PREAMP = floatPreferencesKey("replay_gain_preamp")
+        val GAPLESS_ENABLED = booleanPreferencesKey("gapless_enabled")
+        val SKIP_SILENCE = booleanPreferencesKey("skip_silence")
+        val WIND_DOWN_SLEEP = booleanPreferencesKey("wind_down_sleep")
+        val AUTO_GENRE_TIME_EQ = booleanPreferencesKey("auto_genre_time_eq")
         val CROSSFADE_SEC = intPreferencesKey("crossfade_seconds")
         val AUTO_DEVICE_PROFILE = booleanPreferencesKey("auto_device_profile")
         val AMBIENT_RAIN = floatPreferencesKey("ambient_rain")
@@ -40,6 +47,8 @@ class MixerPreferencesDataStore(private val context: Context) {
         val AMBIENT_FIRE = floatPreferencesKey("ambient_fire")
         val AMBIENT_VINYL = floatPreferencesKey("ambient_vinyl")
         val ACCENT_THEME = stringPreferencesKey("accent_theme")
+        val DYNAMIC_ARTWORK_THEME = booleanPreferencesKey("dynamic_artwork_theme")
+        val BLACKLISTED_FOLDERS = stringSetPreferencesKey("blacklisted_folders")
     }
 
     val mixerSettingsFlow: Flow<AudioMixerState> = context.mixerDataStore.data.map { prefs ->
@@ -66,13 +75,21 @@ class MixerPreferencesDataStore(private val context: Context) {
             playbackSpeed = prefs[Keys.SPEED] ?: 1.0f,
             playbackPitch = prefs[Keys.PITCH] ?: 1.0f,
             autoLevelEnabled = prefs[Keys.AUTO_LEVEL] ?: false,
+            replayGainEnabled = prefs[Keys.REPLAY_GAIN_ENABLED] ?: true,
+            replayGainPreampDb = prefs[Keys.REPLAY_GAIN_PREAMP] ?: 0f,
+            gaplessEnabled = prefs[Keys.GAPLESS_ENABLED] ?: true,
+            skipSilenceEnabled = prefs[Keys.SKIP_SILENCE] ?: false,
+            windDownOnSleepTimer = prefs[Keys.WIND_DOWN_SLEEP] ?: true,
+            autoGenreTimeEqEnabled = prefs[Keys.AUTO_GENRE_TIME_EQ] ?: false,
             crossfadeSeconds = prefs[Keys.CROSSFADE_SEC] ?: 0,
             autoDeviceProfileEnabled = prefs[Keys.AUTO_DEVICE_PROFILE] ?: true,
             ambientRainVolume = prefs[Keys.AMBIENT_RAIN] ?: 0f,
             ambientCafeVolume = prefs[Keys.AMBIENT_CAFE] ?: 0f,
             ambientFireVolume = prefs[Keys.AMBIENT_FIRE] ?: 0f,
             ambientVinylVolume = prefs[Keys.AMBIENT_VINYL] ?: 0f,
-            accentTheme = theme
+            accentTheme = theme,
+            dynamicArtworkThemeEnabled = prefs[Keys.DYNAMIC_ARTWORK_THEME] ?: true,
+            blacklistedFolders = prefs[Keys.BLACKLISTED_FOLDERS] ?: emptySet()
         )
     }
 
@@ -89,6 +106,12 @@ class MixerPreferencesDataStore(private val context: Context) {
             prefs[Keys.SPEED] = state.playbackSpeed
             prefs[Keys.PITCH] = state.playbackPitch
             prefs[Keys.AUTO_LEVEL] = state.autoLevelEnabled
+            prefs[Keys.REPLAY_GAIN_ENABLED] = state.replayGainEnabled
+            prefs[Keys.REPLAY_GAIN_PREAMP] = state.replayGainPreampDb
+            prefs[Keys.GAPLESS_ENABLED] = state.gaplessEnabled
+            prefs[Keys.SKIP_SILENCE] = state.skipSilenceEnabled
+            prefs[Keys.WIND_DOWN_SLEEP] = state.windDownOnSleepTimer
+            prefs[Keys.AUTO_GENRE_TIME_EQ] = state.autoGenreTimeEqEnabled
             prefs[Keys.CROSSFADE_SEC] = state.crossfadeSeconds
             prefs[Keys.AUTO_DEVICE_PROFILE] = state.autoDeviceProfileEnabled
             prefs[Keys.AMBIENT_RAIN] = state.ambientRainVolume
@@ -96,6 +119,8 @@ class MixerPreferencesDataStore(private val context: Context) {
             prefs[Keys.AMBIENT_FIRE] = state.ambientFireVolume
             prefs[Keys.AMBIENT_VINYL] = state.ambientVinylVolume
             prefs[Keys.ACCENT_THEME] = state.accentTheme.name
+            prefs[Keys.DYNAMIC_ARTWORK_THEME] = state.dynamicArtworkThemeEnabled
+            prefs[Keys.BLACKLISTED_FOLDERS] = state.blacklistedFolders
         }
     }
 }

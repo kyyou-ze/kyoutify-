@@ -76,6 +76,9 @@ fun PlaylistDetailScreen(
     onAddToOtherPlaylist: (Track) -> Unit,
     onEditLyrics: (Track) -> Unit,
     onEditMetadata: (Track) -> Unit,
+    onEditMoodTags: (Track) -> Unit = {},
+    onAutoFetchMetadata: (Track) -> Unit = {},
+    onExportM3u8: (PlaylistDetail) -> Unit = {},
     bottomContentPadding: Dp,
     modifier: Modifier = Modifier
 ) {
@@ -107,8 +110,18 @@ fun PlaylistDetailScreen(
                 text = detail?.name ?: "Playlist",
                 style = MaterialTheme.typography.headlineMedium,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
+            if (detail != null && detail.tracks.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = { onExportM3u8(detail) },
+                    border = BorderStroke(1.dp, SoftOutlineVariant),
+                    modifier = Modifier.testTag("export_m3u8_button")
+                ) {
+                    Text("Ekspor .m3u8", style = MaterialTheme.typography.labelMedium)
+                }
+            }
         }
 
         if (detail == null) {
@@ -219,6 +232,8 @@ fun PlaylistDetailScreen(
                         onAddToPlaylist = { onAddToOtherPlaylist(track) },
                         onEditLyrics = { onEditLyrics(track) },
                         onEditMetadata = { onEditMetadata(track) },
+                        onEditMoodTags = { onEditMoodTags(track) },
+                        onAutoFetchMetadata = { onAutoFetchMetadata(track) },
                         trailingExtraContent = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (index > 0) {

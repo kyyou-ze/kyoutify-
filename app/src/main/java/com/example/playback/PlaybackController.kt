@@ -9,8 +9,10 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.example.R
 import com.example.data.repository.MusicLibraryRepository
 import com.example.model.Track
+import com.example.model.formatDuration
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +25,21 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+enum class PomodoroPhase(val label: String) {
+    FOCUS("Fokus"),
+    BREAK("Istirahat")
+}
+
+data class PomodoroState(
+    val isActive: Boolean = false,
+    val isRunning: Boolean = false,
+    val phase: PomodoroPhase = PomodoroPhase.FOCUS,
+    val focusMinutes: Int = 25,
+    val breakMinutes: Int = 5,
+    val remainingMs: Long = 25 * 60_000L,
+    val completedCycles: Int = 0
+)
+
 data class PlaybackUiState(
     val currentTrack: Track? = null,
     val queue: List<Track> = emptyList(),
@@ -32,7 +49,10 @@ data class PlaybackUiState(
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
-    val sleepTimerRemainingMs: Long? = null
+    val sleepTimerRemainingMs: Long? = null,
+    val isWindDownActive: Boolean = false,
+    val resumedFromBookmarkMs: Long? = null,
+    val pomodoro: PomodoroState = PomodoroState()
 )
 
 class PlaybackController(
@@ -51,21 +71,29 @@ class PlaybackController(
     private var activeQueue: List<Track> = emptyList()
     private var positionTickerJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var pomodoroJob: Job? = null
     private var lastRecordedTrackId: Long? = null
     private var statsAccMs: Long = 0L
+    private var bookmarkAccMs: Long = 0L
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
-                mixerController.dspProcessor.masterFadeGain = 1.0f
+                if (_uiState.value.sleepTimerRemainingMs == null) {
+                    mixerController.dspProcessor.masterFadeGain = 1.0f
+                    mixerController.dspProcessor.windDownAmount = 0.0f
+                }
+            } else {
+                saveBookmarkSnapshotIfNeeded()
             }
             syncStateFromPlayer()
             if (isPlaying) startPositionTicker() else stopPositionTicker()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            saveBookmarkSnapshotIfNeeded()
             syncStateFromPlayer()
-            recordCurrentTrackPlay()
+            onCurrentTrackChanged()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -113,6 +141,7 @@ class PlaybackController(
         val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
         activeQueue = tracks
         mixerController.dspProcessor.masterFadeGain = 1.0f
+        mixerController.dspProcessor.windDownAmount = 0.0f
 
         val controller = mediaController
         if (controller == null) {
@@ -135,21 +164,42 @@ class PlaybackController(
         tracks: List<Track>,
         startIndex: Int
     ) {
-        val mediaItems = tracks.map { it.toMediaItem() }
-        controller.setMediaItems(mediaItems, startIndex, 0L)
-        controller.prepare()
-        controller.play()
-        syncStateFromPlayer()
-        recordCurrentTrackPlay()
+        scope.launch {
+            val target = tracks[startIndex]
+            val startPos = if (target.isLongFormAudio || target.bookmarkPositionMs > 5_000L) {
+                repository.getBookmarkPosition(target.id)?.takeIf {
+                    it > 5_000L && (target.durationMs <= 0L || it < target.durationMs - 8_000L)
+                } ?: 0L
+            } else {
+                0L
+            }
+            val mediaItems = tracks.map { it.toMediaItem() }
+            controller.setMediaItems(mediaItems, startIndex, startPos)
+            controller.prepare()
+            controller.play()
+            _uiState.value = _uiState.value.copy(
+                resumedFromBookmarkMs = startPos.takeIf { it > 0L }
+            )
+            syncStateFromPlayer()
+            onCurrentTrackChanged()
+        }
     }
 
-    private fun recordCurrentTrackPlay() {
+    private fun onCurrentTrackChanged() {
         val track = _uiState.value.currentTrack ?: return
         if (track.id != lastRecordedTrackId) {
             lastRecordedTrackId = track.id
             scope.launch {
                 repository.recordTrackPlayed(track.id)
+                val info = repository.inspectTrackAudioSpecsIfNeeded(track)
+                mixerController.dspProcessor.setActiveTrackReplayGainDb(
+                    info?.replayGainDb ?: track.replayGainDb
+                )
+                mixerController.applyAutoGenreTimeEqIfEnabled(info?.genre ?: track.genre)
             }
+        } else {
+            mixerController.dspProcessor.setActiveTrackReplayGainDb(track.replayGainDb)
+            mixerController.applyAutoGenreTimeEqIfEnabled(track.genre)
         }
     }
 
@@ -169,12 +219,37 @@ class PlaybackController(
         syncStateFromPlayer()
     }
 
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val controller = mediaController ?: return
+        if (fromIndex !in activeQueue.indices || toIndex !in activeQueue.indices || fromIndex == toIndex) return
+        val mutable = activeQueue.toMutableList()
+        val moved = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, moved)
+        activeQueue = mutable
+        controller.moveMediaItem(fromIndex, toIndex)
+        syncStateFromPlayer()
+    }
+
+    fun removeFromQueue(index: Int) {
+        val controller = mediaController ?: return
+        if (index !in activeQueue.indices || activeQueue.size <= 1) return
+        val mutable = activeQueue.toMutableList()
+        mutable.removeAt(index)
+        activeQueue = mutable
+        controller.removeMediaItem(index)
+        syncStateFromPlayer()
+    }
+
     fun togglePlayPause() {
         val controller = mediaController ?: return
         if (controller.isPlaying) {
+            saveBookmarkSnapshotIfNeeded()
             controller.pause()
         } else {
-            mixerController.dspProcessor.masterFadeGain = 1.0f
+            if (_uiState.value.sleepTimerRemainingMs == null) {
+                mixerController.dspProcessor.masterFadeGain = 1.0f
+                mixerController.dspProcessor.windDownAmount = 0.0f
+            }
             if (controller.playbackState == Player.STATE_IDLE && activeQueue.isNotEmpty()) {
                 controller.prepare()
             }
@@ -186,10 +261,33 @@ class PlaybackController(
         val controller = mediaController ?: return
         val clamped = positionMs.coerceIn(0L, controller.duration.coerceAtLeast(0L))
         controller.seekTo(clamped)
-        _uiState.value = _uiState.value.copy(positionMs = clamped)
+        _uiState.value = _uiState.value.copy(
+            positionMs = clamped,
+            resumedFromBookmarkMs = null
+        )
+    }
+
+    fun restartFromBeginning() {
+        val track = _uiState.value.currentTrack ?: return
+        seekTo(0L)
+        scope.launch { repository.clearBookmark(track.id) }
+    }
+
+    fun toggleManualBookmark() {
+        val track = _uiState.value.currentTrack ?: return
+        val pos = _uiState.value.positionMs
+        val dur = _uiState.value.durationMs
+        scope.launch {
+            if (track.bookmarkPositionMs > 0L && kotlin.math.abs(track.bookmarkPositionMs - pos) < 8_000L) {
+                repository.clearBookmark(track.id)
+            } else {
+                repository.saveBookmark(track.id, pos, dur)
+            }
+        }
     }
 
     fun skipNext() {
+        saveBookmarkSnapshotIfNeeded()
         val controller = mediaController ?: return
         if (controller.hasNextMediaItem()) {
             controller.seekToNextMediaItem()
@@ -199,6 +297,7 @@ class PlaybackController(
     }
 
     fun skipPrevious() {
+        saveBookmarkSnapshotIfNeeded()
         val controller = mediaController ?: return
         if (controller.currentPosition > 3000L) {
             controller.seekTo(0L)
@@ -228,6 +327,7 @@ class PlaybackController(
     fun jumpToQueueIndex(index: Int) {
         val controller = mediaController ?: return
         if (index in 0 until controller.mediaItemCount) {
+            saveBookmarkSnapshotIfNeeded()
             controller.seekTo(index, 0L)
             controller.play()
         }
@@ -236,29 +336,183 @@ class PlaybackController(
     fun setSleepTimer(minutes: Int?) {
         sleepTimerJob?.cancel()
         mixerController.dspProcessor.masterFadeGain = 1.0f
+        mixerController.dspProcessor.windDownAmount = 0.0f
         if (minutes == null || minutes <= 0) {
-            _uiState.value = _uiState.value.copy(sleepTimerRemainingMs = null)
+            _uiState.value = _uiState.value.copy(
+                sleepTimerRemainingMs = null,
+                isWindDownActive = false
+            )
+            if (!_uiState.value.pomodoro.isActive) {
+                KyoutifyPlaybackService.updateFocusNotification(context, false, "", "")
+            }
             return
         }
         val totalMs = minutes * 60_000L
-        _uiState.value = _uiState.value.copy(sleepTimerRemainingMs = totalMs)
+        val windDownEnabled = mixerController.state.value.windDownOnSleepTimer
+        val windDownWindowMs = if (windDownEnabled) minOf(60_000L, totalMs / 2L) else 10_000L
+        _uiState.value = _uiState.value.copy(
+            sleepTimerRemainingMs = totalMs,
+            isWindDownActive = false
+        )
         sleepTimerJob = scope.launch {
             var remaining = totalMs
-            val fadeWindowMs = 10_000L
             while (remaining > 0L && isActive) {
                 delay(500L)
                 remaining = (remaining - 500L).coerceAtLeast(0L)
-                if (remaining <= fadeWindowMs) {
-                    val gain = (remaining.toFloat() / fadeWindowMs.toFloat()).coerceIn(0f, 1f)
+                val inWindDown = remaining <= windDownWindowMs
+                if (inWindDown) {
+                    val progress = 1f - (remaining.toFloat() / windDownWindowMs.coerceAtLeast(1L).toFloat())
+                    val gain = (1f - progress).coerceIn(0f, 1f)
                     mixerController.dspProcessor.masterFadeGain = gain
+                    mixerController.dspProcessor.windDownAmount =
+                        if (mixerController.state.value.windDownOnSleepTimer) progress.coerceIn(0f, 1f) else 0f
                 }
-                _uiState.value = _uiState.value.copy(sleepTimerRemainingMs = remaining)
+                _uiState.value = _uiState.value.copy(
+                    sleepTimerRemainingMs = remaining,
+                    isWindDownActive = inWindDown && mixerController.state.value.windDownOnSleepTimer
+                )
+                if (!_uiState.value.pomodoro.isActive && (remaining % 5000L < 500L || inWindDown)) {
+                    val title = if (inWindDown && mixerController.state.value.windDownOnSleepTimer) {
+                        "Wind-Down Malam Aktif"
+                    } else {
+                        "Pengatur Waktu Tidur Kyoutify"
+                    }
+                    KyoutifyPlaybackService.updateFocusNotification(
+                        context = context,
+                        active = true,
+                        title = title,
+                        body = "Musik akan berhenti lembut dalam ${formatDuration(remaining)}"
+                    )
+                }
             }
             if (isActive) {
+                saveBookmarkSnapshotIfNeeded()
                 mediaController?.pause()
                 mixerController.dspProcessor.masterFadeGain = 1.0f
-                _uiState.value = _uiState.value.copy(sleepTimerRemainingMs = null)
+                mixerController.dspProcessor.windDownAmount = 0.0f
+                _uiState.value = _uiState.value.copy(
+                    sleepTimerRemainingMs = null,
+                    isWindDownActive = false
+                )
+                if (!_uiState.value.pomodoro.isActive) {
+                    KyoutifyPlaybackService.updateFocusNotification(context, false, "", "")
+                }
             }
+        }
+    }
+
+    // Pomodoro Focus Mode
+    fun startPomodoro(focusMinutes: Int = 25, breakMinutes: Int = 5) {
+        pomodoroJob?.cancel()
+        val fMin = focusMinutes.coerceIn(5, 90)
+        val bMin = breakMinutes.coerceIn(1, 30)
+        val initialMs = fMin * 60_000L
+        val state = PomodoroState(
+            isActive = true,
+            isRunning = true,
+            phase = PomodoroPhase.FOCUS,
+            focusMinutes = fMin,
+            breakMinutes = bMin,
+            remainingMs = initialMs,
+            completedCycles = 0
+        )
+        _uiState.value = _uiState.value.copy(pomodoro = state)
+        if (mediaController?.isPlaying == false && (mediaController?.mediaItemCount ?: 0) > 0) {
+            mediaController?.play()
+        }
+        runPomodoroLoop()
+    }
+
+    fun togglePomodoroPause() {
+        val current = _uiState.value.pomodoro
+        if (!current.isActive) return
+        val nowRunning = !current.isRunning
+        _uiState.value = _uiState.value.copy(pomodoro = current.copy(isRunning = nowRunning))
+        if (nowRunning) {
+            runPomodoroLoop()
+        } else {
+            pomodoroJob?.cancel()
+            KyoutifyPlaybackService.updateFocusNotification(
+                context = context,
+                active = true,
+                title = "Pomodoro Dijeda (${current.phase.label})",
+                body = "Sisa ${formatDuration(current.remainingMs)} • Siklus ke-${current.completedCycles + 1}"
+            )
+        }
+    }
+
+    fun stopPomodoro() {
+        pomodoroJob?.cancel()
+        mixerController.dspProcessor.masterFadeGain = 1.0f
+        _uiState.value = _uiState.value.copy(pomodoro = PomodoroState())
+        KyoutifyPlaybackService.updateFocusNotification(context, false, "", "")
+    }
+
+    private fun runPomodoroLoop() {
+        pomodoroJob?.cancel()
+        pomodoroJob = scope.launch {
+            while (isActive) {
+                val p = _uiState.value.pomodoro
+                if (!p.isActive || !p.isRunning) break
+
+                KyoutifyPlaybackService.updateFocusNotification(
+                    context = context,
+                    active = true,
+                    title = "Pomodoro ${p.phase.label} • Kyoutify",
+                    body = "Sisa ${formatDuration(p.remainingMs)} • Siklus ${p.completedCycles + 1}"
+                )
+
+                delay(1000L)
+                val latest = _uiState.value.pomodoro
+                if (!latest.isActive || !latest.isRunning) break
+
+                val nextRem = (latest.remainingMs - 1000L).coerceAtLeast(0L)
+                if (nextRem == 0L) {
+                    // Gentle transition cue via soft volume breath
+                    launch {
+                        mixerController.dspProcessor.masterFadeGain = 0.25f
+                        delay(450L)
+                        mixerController.dspProcessor.masterFadeGain = 1.0f
+                    }
+                    val nextPhase = if (latest.phase == PomodoroPhase.FOCUS) {
+                        PomodoroPhase.BREAK
+                    } else {
+                        PomodoroPhase.FOCUS
+                    }
+                    val nextCycles = if (latest.phase == PomodoroPhase.BREAK) {
+                        latest.completedCycles + 1
+                    } else {
+                        latest.completedCycles
+                    }
+                    val nextDur = if (nextPhase == PomodoroPhase.FOCUS) {
+                        latest.focusMinutes * 60_000L
+                    } else {
+                        latest.breakMinutes * 60_000L
+                    }
+                    _uiState.value = _uiState.value.copy(
+                        pomodoro = latest.copy(
+                            phase = nextPhase,
+                            remainingMs = nextDur,
+                            completedCycles = nextCycles
+                        )
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        pomodoro = latest.copy(remainingMs = nextRem)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun saveBookmarkSnapshotIfNeeded() {
+        val controller = mediaController ?: return
+        val track = _uiState.value.currentTrack ?: return
+        if (!track.isLongFormAudio) return
+        val pos = controller.currentPosition
+        val dur = controller.duration.takeIf { it > 0L } ?: track.durationMs
+        scope.launch {
+            repository.saveBookmark(track.id, pos, dur)
         }
     }
 
@@ -305,12 +559,19 @@ class PlaybackController(
                     )
                     if (controller.isPlaying) {
                         statsAccMs += 120L
+                        bookmarkAccMs += 120L
+                        val currentTrack = _uiState.value.currentTrack
                         if (statsAccMs >= 5000L) {
-                            val trackId = _uiState.value.currentTrack?.id
                             val delta = statsAccMs
                             statsAccMs = 0L
-                            if (trackId != null) {
-                                launch { repository.addListeningDuration(trackId, delta) }
+                            if (currentTrack != null) {
+                                launch { repository.addListeningDuration(currentTrack.id, delta) }
+                            }
+                        }
+                        if (bookmarkAccMs >= 5000L) {
+                            bookmarkAccMs = 0L
+                            if (currentTrack != null && currentTrack.isLongFormAudio) {
+                                launch { repository.saveBookmark(currentTrack.id, pos, dur) }
                             }
                         }
                     }
@@ -326,13 +587,17 @@ class PlaybackController(
     }
 
     private fun Track.toMediaItem(): MediaItem {
+        val defaultArtUri = Uri.parse(
+            "android.resource://${context.packageName}/${R.drawable.img_default_album_art}"
+        )
+        val resolvedArtUri = artworkUri?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) } ?: defaultArtUri
+        val subtitleText = compactAudioBadge ?: album.takeIf { it.isNotBlank() }
         val metadataBuilder = MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
             .setAlbumTitle(album)
-        if (!artworkUri.isNullOrBlank()) {
-            metadataBuilder.setArtworkUri(Uri.parse(artworkUri))
-        }
+            .setSubtitle(subtitleText)
+            .setArtworkUri(resolvedArtUri)
         return MediaItem.Builder()
             .setMediaId(id.toString())
             .setUri(Uri.parse(contentUri))

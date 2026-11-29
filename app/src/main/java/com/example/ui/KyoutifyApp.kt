@@ -63,13 +63,19 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.model.PlaylistDetail
 import com.example.model.Track
 import com.example.ui.components.AddToPlaylistBottomSheet
+import com.example.ui.components.CarModeScreen
+import com.example.ui.components.FolderBlacklistSheet
 import com.example.ui.components.KyoutifySplashOverlay
+import com.example.ui.components.LibraryHealthSheet
 import com.example.ui.components.LyricsEditorDialog
 import com.example.ui.components.MiniPlayerBar
+import com.example.ui.components.MoodTagPickerDialog
 import com.example.ui.components.NowPlayingScreen
 import com.example.ui.components.PlaylistEditorDialog
+import com.example.ui.components.PomodoroFocusSheet
 import com.example.ui.components.ThemeAndBackupSheet
 import com.example.ui.components.TrackTagEditorDialog
 import com.example.ui.navigation.KyoutifyRoute
@@ -96,18 +102,26 @@ fun KyoutifyApp(
     val filteredTracks by viewModel.filteredTracks.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
+    val allMoodTags by viewModel.allMoodTags.collectAsStateWithLifecycle()
+    val selectedMoodFilter by viewModel.selectedMoodFilter.collectAsStateWithLifecycle()
     val groupMode by viewModel.groupMode.collectAsStateWithLifecycle()
     val selectedGroupKey by viewModel.selectedGroupKey.collectAsStateWithLifecycle()
     val libraryGroups by viewModel.libraryGroups.collectAsStateWithLifecycle()
+    val availableFolders by viewModel.availableFolders.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
     val trackIdsWithLyrics by viewModel.trackIdsWithLyrics.collectAsStateWithLifecycle()
+    val lyricMatchedTrackIds by viewModel.lyricMatchedTrackIds.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val listeningStats by viewModel.listeningStats.collectAsStateWithLifecycle()
+    val monthlyRecap by viewModel.monthlyRecap.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val mixerState by viewModel.mixerState.collectAsStateWithLifecycle()
     val visualizerBars by viewModel.visualizerBars.collectAsStateWithLifecycle()
     val currentLyrics by viewModel.currentLyrics.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
+    val libraryHealthReport by viewModel.libraryHealthReport.collectAsStateWithLifecycle()
+    val isScanningHealth by viewModel.isScanningHealth.collectAsStateWithLifecycle()
+    val isFetchingRemote by viewModel.isFetchingRemote.collectAsStateWithLifecycle()
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -198,14 +212,72 @@ fun KyoutifyApp(
         }
     }
 
+    var pendingM3uExport by remember { mutableStateOf<PlaylistDetail?>(null) }
+    val m3uExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("audio/x-mpegurl")
+    ) { uri ->
+        val target = pendingM3uExport
+        if (uri != null && target != null) {
+            viewModel.exportPlaylistM3u8(uri, target.name, target.tracks) { ok ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (ok) "Playlist \"${target.name}\" diekspor ke .m3u8"
+                        else "Gagal mengekspor playlist"
+                    )
+                }
+            }
+        }
+        pendingM3uExport = null
+    }
+
+    val m3uImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importPlaylistM3u8(uri) { result ->
+                scope.launch {
+                    if (result != null) {
+                        snackbarHostState.showSnackbar("Playlist \"${result.first}\" diimpor (${result.second} lagu cocok)")
+                    } else {
+                        snackbarHostState.showSnackbar("Tidak ada lagu cocok di file M3U/M3U8")
+                    }
+                }
+            }
+        }
+    }
+
     var showSplash by remember { mutableStateOf(true) }
     var showNowPlaying by remember { mutableStateOf(false) }
+    var showCarMode by remember { mutableStateOf(false) }
     var trackForPlaylistSheet by remember { mutableStateOf<Track?>(null) }
     var pendingTrackForNewPlaylist by remember { mutableStateOf<Track?>(null) }
     var showQuickCreatePlaylistDialog by remember { mutableStateOf(false) }
     var trackForLyricsEditor by remember { mutableStateOf<Track?>(null) }
     var trackForTagEditor by remember { mutableStateOf<Track?>(null) }
+    var trackForMoodTags by remember { mutableStateOf<Track?>(null) }
     var showThemeBackupSheet by remember { mutableStateOf(false) }
+    var showFolderBlacklistSheet by remember { mutableStateOf(false) }
+    var showLibraryHealthSheet by remember { mutableStateOf(false) }
+    var showPomodoroSheet by remember { mutableStateOf(false) }
+
+    val triggerAutoFetch: (Track, Boolean, Boolean) -> Unit = { targetTrack, forceLyrics, forceArtwork ->
+        viewModel.autoFetchLyricsAndArtwork(
+            track = targetTrack,
+            forceLyrics = forceLyrics,
+            forceArtwork = forceArtwork
+        ) { outcome ->
+            scope.launch {
+                val message = when {
+                    outcome.lyricsFound && outcome.artworkUpdated -> "Lirik & sampul album otomatis diperbarui"
+                    outcome.lyricsFound && outcome.isSyncedLyrics -> "Lirik tersinkron berhasil diunduh"
+                    outcome.lyricsFound -> "Lirik teks berhasil diunduh"
+                    outcome.artworkUpdated -> "Sampul album berhasil diperbarui"
+                    else -> "Lirik/sampul online tidak ditemukan untuk lagu ini"
+                }
+                snackbarHostState.showSnackbar(message)
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (hasAudioPermission) {
@@ -407,13 +479,17 @@ fun KyoutifyApp(
                                 hasAudioPermission = hasAudioPermission,
                                 searchQuery = searchQuery,
                                 selectedFilter = selectedFilter,
+                                allMoodTags = allMoodTags,
+                                selectedMoodFilter = selectedMoodFilter,
                                 groupMode = groupMode,
                                 selectedGroupKey = selectedGroupKey,
                                 libraryGroups = libraryGroups,
                                 favoriteIds = favoriteIds,
                                 trackIdsWithLyrics = trackIdsWithLyrics,
+                                lyricMatchedTrackIds = lyricMatchedTrackIds,
                                 onSearchQueryChange = viewModel::updateSearchQuery,
                                 onSelectFilter = viewModel::selectFilter,
+                                onSelectMoodFilter = viewModel::selectMoodFilter,
                                 onSelectGroupMode = viewModel::selectGroupMode,
                                 onSelectGroupKey = viewModel::selectGroupKey,
                                 onRequestAudioPermission = requestPermissionsFlow,
@@ -422,6 +498,13 @@ fun KyoutifyApp(
                                 },
                                 onRefreshScan = viewModel::scanDeviceMusic,
                                 onOpenSettings = { showThemeBackupSheet = true },
+                                onOpenCarMode = { showCarMode = true },
+                                onOpenPomodoro = { showPomodoroSheet = true },
+                                onOpenFolderBlacklist = { showFolderBlacklistSheet = true },
+                                onOpenLibraryHealth = {
+                                    showLibraryHealthSheet = true
+                                    viewModel.scanLibraryHealth()
+                                },
                                 onShufflePlay = { viewModel.shuffleAndPlay(filteredTracks) },
                                 onTrackClick = { track ->
                                     viewModel.playTrack(track, filteredTracks)
@@ -436,6 +519,8 @@ fun KyoutifyApp(
                                 onAddToPlaylist = { track -> trackForPlaylistSheet = track },
                                 onEditLyrics = { track -> trackForLyricsEditor = track },
                                 onEditMetadata = { track -> trackForTagEditor = track },
+                                onEditMoodTags = { track -> trackForMoodTags = track },
+                                onAutoFetchMetadata = { track -> triggerAutoFetch(track, true, true) },
                                 bottomContentPadding = bottomOverlayPadding
                             )
                         }
@@ -449,6 +534,7 @@ fun KyoutifyApp(
                                 allTracks = allTracks,
                                 favoriteTracks = favoriteTracks,
                                 listeningStats = listeningStats,
+                                monthlyRecap = monthlyRecap,
                                 onOpenPlaylist = { playlistId ->
                                     navController.navigate(KyoutifyRoute.PlaylistDetail(playlistId))
                                 },
@@ -465,6 +551,9 @@ fun KyoutifyApp(
                                 onCreatePlaylist = viewModel::createPlaylist,
                                 onUpdatePlaylist = viewModel::updatePlaylist,
                                 onDeletePlaylist = viewModel::deletePlaylist,
+                                onImportM3u8 = {
+                                    m3uImportLauncher.launch(arrayOf("*/*"))
+                                },
                                 bottomContentPadding = bottomOverlayPadding
                             )
                         }
@@ -499,6 +588,13 @@ fun KyoutifyApp(
                                 onAddToOtherPlaylist = { track -> trackForPlaylistSheet = track },
                                 onEditLyrics = { track -> trackForLyricsEditor = track },
                                 onEditMetadata = { track -> trackForTagEditor = track },
+                                onEditMoodTags = { track -> trackForMoodTags = track },
+                                onAutoFetchMetadata = { track -> triggerAutoFetch(track, true, true) },
+                                onExportM3u8 = { playlistDetail ->
+                                    pendingM3uExport = playlistDetail
+                                    val safeName = playlistDetail.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                    m3uExportLauncher.launch("${safeName}.m3u8")
+                                },
                                 bottomContentPadding = bottomOverlayPadding
                             )
                         }
@@ -517,6 +613,12 @@ fun KyoutifyApp(
                                 onPlaybackSpeedChange = viewModel::setPlaybackSpeed,
                                 onPlaybackPitchChange = viewModel::setPlaybackPitch,
                                 onAutoLevelChange = viewModel::setAutoLevelEnabled,
+                                onReplayGainChange = viewModel::setReplayGainEnabled,
+                                onReplayGainPreampChange = viewModel::setReplayGainPreampDb,
+                                onGaplessChange = viewModel::setGaplessEnabled,
+                                onSkipSilenceChange = viewModel::setSkipSilenceEnabled,
+                                onWindDownChange = viewModel::setWindDownOnSleepTimer,
+                                onAutoGenreTimeEqChange = viewModel::setAutoGenreTimeEqEnabled,
                                 onCrossfadeChange = viewModel::setCrossfadeSeconds,
                                 onAutoDeviceProfileChange = viewModel::setAutoDeviceProfileEnabled,
                                 onAmbientRainChange = viewModel::setAmbientRainVolume,
@@ -563,7 +665,7 @@ fun KyoutifyApp(
 
         // Fullscreen Now Playing Overlay
         AnimatedVisibility(
-            visible = showNowPlaying && playbackState.currentTrack != null,
+            visible = showNowPlaying && playbackState.currentTrack != null && !showCarMode,
             enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
         ) {
@@ -574,6 +676,8 @@ fun KyoutifyApp(
                     lyrics = currentLyrics,
                     visualizerBars = visualizerBars,
                     isFavorite = activeTrack.id in favoriteIds,
+                    isFetchingRemote = isFetchingRemote,
+                    windDownEnabled = mixerState.windDownOnSleepTimer,
                     onCollapse = { showNowPlaying = false },
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onSeekTo = viewModel::seekTo,
@@ -590,9 +694,41 @@ fun KyoutifyApp(
                         lrcFilePickerLauncher.launch(arrayOf("*/*"))
                     },
                     onJumpToQueueIndex = viewModel::jumpToQueueIndex,
-                    onSetSleepTimer = viewModel::setSleepTimer
+                    onMoveQueueItem = viewModel::moveQueueItem,
+                    onRemoveFromQueue = viewModel::removeFromQueue,
+                    onSetSleepTimer = viewModel::setSleepTimer,
+                    onToggleWindDown = viewModel::setWindDownOnSleepTimer,
+                    onRestartFromBeginning = viewModel::restartFromBeginning,
+                    onToggleManualBookmark = viewModel::toggleManualBookmark,
+                    onAdjustLyricsOffset = { deltaMs, reset ->
+                        viewModel.adjustLyricsSyncOffset(activeTrack, deltaMs, reset)
+                    },
+                    onAutoFetchLyrics = { target -> triggerAutoFetch(target, true, false) },
+                    onOpenCarMode = { showCarMode = true },
+                    onOpenPomodoro = { showPomodoroSheet = true },
+                    onFeedback = { msg ->
+                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                    }
                 )
             }
+        }
+
+        // Minimalist Car Mode Overlay
+        AnimatedVisibility(
+            visible = showCarMode,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            val carTrack = playbackState.currentTrack
+            CarModeScreen(
+                playbackState = playbackState,
+                isFavorite = carTrack?.id?.let { it in favoriteIds } == true,
+                onTogglePlayPause = viewModel::togglePlayPause,
+                onSkipNext = viewModel::skipNext,
+                onSkipPrevious = viewModel::skipPrevious,
+                onToggleFavorite = { carTrack?.let { viewModel.toggleFavorite(it.id) } },
+                onClose = { showCarMode = false }
+            )
         }
 
         // Dedicated Kyoutify Soft Loading Screen
@@ -655,6 +791,11 @@ fun KyoutifyApp(
             track = track,
             initialRawLrc = initialText,
             currentPlaybackPositionMs = playbackState.positionMs,
+            isFetchingRemote = isFetchingRemote,
+            onAutoFetchLyrics = {
+                triggerAutoFetch(track, true, false)
+                trackForLyricsEditor = null
+            },
             onImportLrcFile = {
                 trackForLrcImport = track
                 lrcFilePickerLauncher.launch(arrayOf("*/*"))
@@ -674,6 +815,11 @@ fun KyoutifyApp(
     trackForTagEditor?.let { track ->
         TrackTagEditorDialog(
             track = track,
+            isFetchingRemote = isFetchingRemote,
+            onAutoFetchMetadata = {
+                triggerAutoFetch(track, true, true)
+                trackForTagEditor = null
+            },
             onDismiss = { trackForTagEditor = null },
             onSave = { title, artist, album, pickedCoverUri ->
                 viewModel.saveTrackMetadataOverride(track, title, artist, album, pickedCoverUri)
@@ -685,9 +831,22 @@ fun KyoutifyApp(
         )
     }
 
+    trackForMoodTags?.let { track ->
+        val liveTrack = allTracks.find { it.id == track.id } ?: track
+        MoodTagPickerDialog(
+            track = liveTrack,
+            availableTags = allMoodTags,
+            onAddTag = { tag -> viewModel.addMoodTag(liveTrack.id, tag) },
+            onRemoveTag = { tag -> viewModel.removeMoodTag(liveTrack.id, tag) },
+            onDismiss = { trackForMoodTags = null }
+        )
+    }
+
     if (showThemeBackupSheet) {
         ThemeAndBackupSheet(
             currentTheme = mixerState.accentTheme,
+            dynamicArtworkEnabled = mixerState.dynamicArtworkThemeEnabled,
+            onToggleDynamicArtwork = viewModel::setDynamicArtworkThemeEnabled,
             onSelectTheme = viewModel::setAccentTheme,
             onExportBackup = {
                 backupExportLauncher.launch("kyoutify_backup.json")
@@ -695,7 +854,51 @@ fun KyoutifyApp(
             onImportBackup = {
                 backupImportLauncher.launch(arrayOf("application/json", "*/*"))
             },
+            onOpenFolderBlacklist = { showFolderBlacklistSheet = true },
+            onOpenLibraryHealth = {
+                showLibraryHealthSheet = true
+                viewModel.scanLibraryHealth()
+            },
             onDismiss = { showThemeBackupSheet = false }
+        )
+    }
+
+    if (showFolderBlacklistSheet) {
+        FolderBlacklistSheet(
+            availableFolders = availableFolders,
+            blacklistedFolders = mixerState.blacklistedFolders,
+            onToggleFolder = viewModel::toggleFolderBlacklisted,
+            onDismiss = { showFolderBlacklistSheet = false }
+        )
+    }
+
+    if (showLibraryHealthSheet) {
+        LibraryHealthSheet(
+            report = libraryHealthReport,
+            isScanning = isScanningHealth,
+            onRunScan = viewModel::scanLibraryHealth,
+            onPlayTrack = { track ->
+                viewModel.playTrack(track, listOf(track))
+                showLibraryHealthSheet = false
+            },
+            onExcludeFolder = { folder ->
+                viewModel.setFolderBlacklisted(folder, true)
+                scope.launch {
+                    snackbarHostState.showSnackbar("Folder \"$folder\" disembunyikan")
+                }
+            },
+            onRemoveImportedTrack = viewModel::removeImportedTrack,
+            onDismiss = { showLibraryHealthSheet = false }
+        )
+    }
+
+    if (showPomodoroSheet) {
+        PomodoroFocusSheet(
+            pomodoro = playbackState.pomodoro,
+            onStartPomodoro = viewModel::startPomodoro,
+            onTogglePause = viewModel::togglePomodoroPause,
+            onStop = viewModel::stopPomodoro,
+            onDismiss = { showPomodoroSheet = false }
         )
     }
 }

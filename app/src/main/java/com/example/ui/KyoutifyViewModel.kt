@@ -5,7 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.data.repository.AutoFetchOutcome
+import com.example.data.repository.LibraryHealthReport
+import com.example.data.repository.LibrarySearchAndM3u
 import com.example.data.repository.ListeningStatsSummary
+import com.example.data.repository.MonthlyRecapSummary
 import com.example.model.AudioMixerState
 import com.example.model.EqualizerPreset
 import com.example.model.LyricsData
@@ -31,7 +35,8 @@ import kotlinx.coroutines.launch
 enum class LibraryFilter(val label: String) {
     ALL("Semua"),
     FAVORITES("Disukai"),
-    WITH_LYRICS("Berlirik")
+    WITH_LYRICS("Berlirik"),
+    HIRES("Hi-Res")
 }
 
 enum class LibraryGroupMode(val label: String) {
@@ -62,6 +67,9 @@ class KyoutifyViewModel(
     private val _selectedFilter = MutableStateFlow(LibraryFilter.ALL)
     val selectedFilter: StateFlow<LibraryFilter> = _selectedFilter.asStateFlow()
 
+    private val _selectedMoodFilter = MutableStateFlow<String?>(null)
+    val selectedMoodFilter: StateFlow<String?> = _selectedMoodFilter.asStateFlow()
+
     private val _groupMode = MutableStateFlow(LibraryGroupMode.SONGS)
     val groupMode: StateFlow<LibraryGroupMode> = _groupMode.asStateFlow()
 
@@ -70,7 +78,32 @@ class KyoutifyViewModel(
 
     private val _lyricsRefreshTrigger = MutableStateFlow(0)
 
-    val allTracks: StateFlow<List<Track>> = repository.allTracks
+    private val _libraryHealthReport = MutableStateFlow<LibraryHealthReport?>(null)
+    val libraryHealthReport: StateFlow<LibraryHealthReport?> = _libraryHealthReport.asStateFlow()
+
+    private val _isScanningHealth = MutableStateFlow(false)
+    val isScanningHealth: StateFlow<Boolean> = _isScanningHealth.asStateFlow()
+
+    private val _isFetchingRemote = MutableStateFlow(false)
+    val isFetchingRemote: StateFlow<Boolean> = _isFetchingRemote.asStateFlow()
+
+    val playbackState: StateFlow<PlaybackUiState> = playback.uiState
+    val mixerState: StateFlow<AudioMixerState> = mixer.state
+    val visualizerBars: StateFlow<List<Float>> = mixer.visualizerBars
+
+    val rawAllTracks: StateFlow<List<Track>> = repository.allTracks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allTracks: StateFlow<List<Track>> = combine(
+        rawAllTracks,
+        mixerState.map { it.blacklistedFolders }.distinctUntilChanged()
+    ) { tracks, blacklisted ->
+        if (blacklisted.isEmpty()) tracks
+        else tracks.filter { it.folderName !in blacklisted }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val availableFolders: StateFlow<List<String>> = rawAllTracks
+        .map { tracks -> tracks.map { it.folderName }.distinct().sorted() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val favoriteIds: StateFlow<Set<Long>> = repository.favoriteTrackIds
@@ -79,45 +112,66 @@ class KyoutifyViewModel(
     val trackIdsWithLyrics: StateFlow<Set<Long>> = repository.trackIdsWithLyrics
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
+    val allMoodTags: StateFlow<List<String>> = repository.allMoodTags
+        .map { dbTags ->
+            (DEFAULT_MOOD_PRESETS + dbTags).distinct()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DEFAULT_MOOD_PRESETS)
+
+    private val lyricTextIndex: StateFlow<Map<Long, String>> = repository.lyricTextIndex
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     val playlists: StateFlow<List<PlaylistSummary>> = repository.playlists
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val listeningStats: StateFlow<ListeningStatsSummary> = repository.listeningStatsSummary
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ListeningStatsSummary())
 
+    val monthlyRecap: StateFlow<MonthlyRecapSummary> = repository.monthlyRecapSummary
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MonthlyRecapSummary())
+
     val isScanning: StateFlow<Boolean> = repository.isScanning
 
-    val playbackState: StateFlow<PlaybackUiState> = playback.uiState
-    val mixerState: StateFlow<AudioMixerState> = mixer.state
-    val visualizerBars: StateFlow<List<Float>> = mixer.visualizerBars
+    val lyricMatchedTrackIds: StateFlow<Set<Long>> = combine(
+        _searchQuery,
+        lyricTextIndex
+    ) { query, index ->
+        val q = query.trim().lowercase()
+        if (q.length < 2) emptySet()
+        else index.filterValues { lyricText -> lyricText.contains(q) }.keys
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
+    @Suppress("UNCHECKED_CAST")
     val filteredTracks: StateFlow<List<Track>> = combine(
         allTracks,
         _searchQuery,
         _selectedFilter,
+        _selectedMoodFilter,
         _groupMode,
         _selectedGroupKey,
         favoriteIds,
-        trackIdsWithLyrics
+        trackIdsWithLyrics,
+        lyricTextIndex
     ) { values ->
-        @Suppress("UNCHECKED_CAST")
         val tracks = values[0] as List<Track>
         val query = values[1] as String
         val filter = values[2] as LibraryFilter
-        val mode = values[3] as LibraryGroupMode
-        val groupKey = values[4] as String?
-        @Suppress("UNCHECKED_CAST")
-        val favs = values[5] as Set<Long>
-        @Suppress("UNCHECKED_CAST")
-        val lyricIds = values[6] as Set<Long>
+        val moodFilter = values[3] as String?
+        val mode = values[4] as LibraryGroupMode
+        val groupKey = values[5] as String?
+        val favs = values[6] as Set<Long>
+        val lyricIds = values[7] as Set<Long>
+        val lyricsMap = values[8] as Map<Long, String>
 
         val q = query.trim().lowercase()
-        tracks.filter { track ->
+        val matchedWithScores = tracks.mapNotNull { track ->
             val matchesFilter = when (filter) {
                 LibraryFilter.ALL -> true
                 LibraryFilter.FAVORITES -> track.id in favs
                 LibraryFilter.WITH_LYRICS -> track.id in lyricIds
+                LibraryFilter.HIRES -> track.isHiRes || track.formatLabel in setOf("FLAC", "WAV", "ALAC")
             }
+            val matchesMood = moodFilter == null || moodFilter in track.moodTags
             val matchesGroup = if (groupKey == null || mode == LibraryGroupMode.SONGS) {
                 true
             } else {
@@ -128,12 +182,27 @@ class KyoutifyViewModel(
                     LibraryGroupMode.SONGS -> true
                 }
             }
-            val matchesQuery = q.isEmpty() ||
-                track.title.lowercase().contains(q) ||
-                track.artist.lowercase().contains(q) ||
-                track.album.lowercase().contains(q) ||
-                track.folderName.lowercase().contains(q)
-            matchesFilter && matchesGroup && matchesQuery
+            if (!matchesFilter || !matchesMood || !matchesGroup) return@mapNotNull null
+
+            if (q.isEmpty()) {
+                return@mapNotNull track to 100
+            }
+
+            val metaScore = maxOf(
+                LibrarySearchAndM3u.fuzzyMatchScore(q, track.title),
+                LibrarySearchAndM3u.fuzzyMatchScore(q, track.artist),
+                LibrarySearchAndM3u.fuzzyMatchScore(q, track.album),
+                LibrarySearchAndM3u.fuzzyMatchScore(q, track.folderName)
+            )
+            val lyricHit = if (q.length >= 2 && lyricsMap[track.id]?.contains(q) == true) 65 else -1
+            val bestScore = maxOf(metaScore, lyricHit)
+            if (bestScore >= 0) track to bestScore else null
+        }
+
+        if (q.isEmpty()) {
+            matchedWithScores.map { it.first }
+        } else {
+            matchedWithScores.sortedByDescending { it.second }.map { it.first }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -151,7 +220,7 @@ class KyoutifyViewModel(
             LibraryGroupMode.SONGS -> emptyMap()
         }
         grouped.entries
-            .filter { (name, _) -> q.isEmpty() || name.lowercase().contains(q) }
+            .filter { (name, _) -> q.isEmpty() || LibrarySearchAndM3u.fuzzyMatchScore(q, name) >= 0 }
             .map { (name, items) ->
                 LibraryGroupItem(
                     name = name,
@@ -183,6 +252,10 @@ class KyoutifyViewModel(
 
     fun selectFilter(filter: LibraryFilter) {
         _selectedFilter.value = filter
+    }
+
+    fun selectMoodFilter(mood: String?) {
+        _selectedMoodFilter.value = if (_selectedMoodFilter.value == mood) null else mood
     }
 
     fun selectGroupMode(mode: LibraryGroupMode) {
@@ -238,8 +311,12 @@ class KyoutifyViewModel(
     }
 
     fun playNext(track: Track) = playback.addToQueueNext(track)
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) = playback.moveQueueItem(fromIndex, toIndex)
+    fun removeFromQueue(index: Int) = playback.removeFromQueue(index)
     fun togglePlayPause() = playback.togglePlayPause()
     fun seekTo(positionMs: Long) = playback.seekTo(positionMs)
+    fun restartFromBeginning() = playback.restartFromBeginning()
+    fun toggleManualBookmark() = playback.toggleManualBookmark()
     fun skipNext() = playback.skipNext()
     fun skipPrevious() = playback.skipPrevious()
     fun toggleShuffle() = playback.toggleShuffle()
@@ -247,10 +324,27 @@ class KyoutifyViewModel(
     fun jumpToQueueIndex(index: Int) = playback.jumpToQueueIndex(index)
     fun setSleepTimer(minutes: Int?) = playback.setSleepTimer(minutes)
 
+    // Pomodoro Focus Timer
+    fun startPomodoro(focusMin: Int, breakMin: Int) = playback.startPomodoro(focusMin, breakMin)
+    fun togglePomodoroPause() = playback.togglePomodoroPause()
+    fun stopPomodoro() = playback.stopPomodoro()
+
     fun toggleFavorite(trackId: Long) {
         val isFav = trackId in favoriteIds.value
         viewModelScope.launch {
             repository.toggleFavorite(trackId, isFav)
+        }
+    }
+
+    fun addMoodTag(trackId: Long, tag: String) {
+        viewModelScope.launch {
+            repository.addMoodTag(trackId, tag)
+        }
+    }
+
+    fun removeMoodTag(trackId: Long, tag: String) {
+        viewModelScope.launch {
+            repository.removeMoodTag(trackId, tag)
         }
     }
 
@@ -308,10 +402,32 @@ class KyoutifyViewModel(
         }
     }
 
-    // Lyrics actions
+    // M3U / M3U8 Import & Export
+    fun exportPlaylistM3u8(uri: Uri, playlistName: String, tracks: List<Track>, onComplete: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val ok = repository.exportPlaylistToM3uUri(uri, playlistName, tracks)
+            onComplete(ok)
+        }
+    }
+
+    fun importPlaylistM3u8(uri: Uri, onComplete: (Pair<String, Int>?) -> Unit) {
+        viewModelScope.launch {
+            val res = repository.importPlaylistFromM3uUri(uri, rawAllTracks.value)
+            onComplete(res)
+        }
+    }
+
+    // Lyrics & Remote Auto-Fetch
     fun saveCustomLyrics(trackId: Long, rawLrc: String) {
         viewModelScope.launch {
             repository.saveCustomLyrics(trackId, rawLrc)
+            _lyricsRefreshTrigger.value += 1
+        }
+    }
+
+    fun adjustLyricsSyncOffset(track: Track, deltaMs: Long, reset: Boolean = false) {
+        viewModelScope.launch {
+            repository.adjustLyricsSyncOffset(track, deltaMs, reset)
             _lyricsRefreshTrigger.value += 1
         }
     }
@@ -323,23 +439,56 @@ class KyoutifyViewModel(
         }
     }
 
+    fun autoFetchLyricsAndArtwork(
+        track: Track,
+        forceLyrics: Boolean = false,
+        forceArtwork: Boolean = false,
+        onComplete: (AutoFetchOutcome) -> Unit
+    ) {
+        if (_isFetchingRemote.value) return
+        viewModelScope.launch {
+            _isFetchingRemote.value = true
+            val outcome = repository.autoFetchLyricsAndArtwork(track, forceLyrics, forceArtwork)
+            _isFetchingRemote.value = false
+            _lyricsRefreshTrigger.value += 1
+            onComplete(outcome)
+        }
+    }
+
+    // Library Health: Duplicates & Corrupt Files
+    fun scanLibraryHealth() {
+        if (_isScanningHealth.value) return
+        viewModelScope.launch {
+            _isScanningHealth.value = true
+            _libraryHealthReport.value = repository.scanLibraryHealth(rawAllTracks.value)
+            _isScanningHealth.value = false
+        }
+    }
+
+    fun removeImportedTrack(trackId: Long) {
+        viewModelScope.launch {
+            repository.removeImportedTrack(trackId)
+            _libraryHealthReport.value = repository.scanLibraryHealth(rawAllTracks.value)
+        }
+    }
+
     // Backup / Restore
     fun exportBackup(uri: Uri, onComplete: (Boolean) -> Unit) {
         viewModelScope.launch {
-            val ok = repository.exportBackupToUri(uri, allTracks.value)
+            val ok = repository.exportBackupToUri(uri, rawAllTracks.value)
             onComplete(ok)
         }
     }
 
     fun importBackup(uri: Uri, onComplete: (Int) -> Unit) {
         viewModelScope.launch {
-            val count = repository.importBackupFromUri(uri, allTracks.value)
+            val count = repository.importBackupFromUri(uri, rawAllTracks.value)
             _lyricsRefreshTrigger.value += 1
             onComplete(count)
         }
     }
 
-    // Audio Mixer & Equalizer actions
+    // Audio Mixer, ReplayGain, Gapless, Skip Silence, Wind-Down, Auto EQ & Blacklist
     fun setEqEnabled(enabled: Boolean) = mixer.setEqEnabled(enabled)
     fun selectEqPreset(preset: EqualizerPreset) = mixer.selectPreset(preset)
     fun setEqBandLevel(bandIndex: Int, levelMb: Int) = mixer.setBandLevel(bandIndex, levelMb)
@@ -351,6 +500,12 @@ class KyoutifyViewModel(
     fun setPlaybackSpeed(speed: Float) = mixer.setPlaybackSpeed(speed)
     fun setPlaybackPitch(pitch: Float) = mixer.setPlaybackPitch(pitch)
     fun setAutoLevelEnabled(enabled: Boolean) = mixer.setAutoLevelEnabled(enabled)
+    fun setReplayGainEnabled(enabled: Boolean) = mixer.setReplayGainEnabled(enabled)
+    fun setReplayGainPreampDb(db: Float) = mixer.setReplayGainPreampDb(db)
+    fun setGaplessEnabled(enabled: Boolean) = mixer.setGaplessEnabled(enabled)
+    fun setSkipSilenceEnabled(enabled: Boolean) = mixer.setSkipSilenceEnabled(enabled)
+    fun setWindDownOnSleepTimer(enabled: Boolean) = mixer.setWindDownOnSleepTimer(enabled)
+    fun setAutoGenreTimeEqEnabled(enabled: Boolean) = mixer.setAutoGenreTimeEqEnabled(enabled)
     fun setCrossfadeSeconds(seconds: Int) = mixer.setCrossfadeSeconds(seconds)
     fun setAutoDeviceProfileEnabled(enabled: Boolean) = mixer.setAutoDeviceProfileEnabled(enabled)
     fun setAmbientRainVolume(vol: Float) = mixer.setAmbientRainVolume(vol)
@@ -358,9 +513,21 @@ class KyoutifyViewModel(
     fun setAmbientFireVolume(vol: Float) = mixer.setAmbientFireVolume(vol)
     fun setAmbientVinylVolume(vol: Float) = mixer.setAmbientVinylVolume(vol)
     fun setAccentTheme(theme: KyoutifyAccentTheme) = mixer.setAccentTheme(theme)
+    fun setDynamicArtworkThemeEnabled(enabled: Boolean) = mixer.setDynamicArtworkThemeEnabled(enabled)
+    fun toggleFolderBlacklisted(folderName: String) = mixer.toggleFolderBlacklisted(folderName)
+    fun setFolderBlacklisted(folderName: String, blacklisted: Boolean) = mixer.setFolderBlacklisted(folderName, blacklisted)
     fun resetMixer() = mixer.resetAll()
 
     companion object {
+        val DEFAULT_MOOD_PRESETS = listOf(
+            "Hujan",
+            "Fokus",
+            "Larut Malam",
+            "Santai",
+            "Nostalgia",
+            "Semangat"
+        )
+
         fun factory(container: AppContainer): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")

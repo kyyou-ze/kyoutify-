@@ -2,6 +2,8 @@
     <string name="app_name">Kyoutify</string>
     <string name="notification_channel_name">Pemutaran Musik Kyoutify</string>
     <string name="notification_channel_desc">Kontrol pemutaran musik di latar belakang dan layar kunci</string>
+    <string name="focus_channel_name">Timer Fokus &amp; Wind-Down</string>
+    <string name="focus_channel_desc">Status sesi Pomodoro musik dan pengatur waktu tidur</string>
     <string name="nav_library">Koleksi</string>
     <string name="nav_playlists">Playlist</string>
     <string name="nav_mixer">Mixer &amp; EQ</string>

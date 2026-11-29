@@ -1,9 +1,14 @@
 package com.example.playback
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Bundle
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -14,18 +19,25 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.example.KyoutifyApplication
 import com.example.MainActivity
 import com.example.R
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -40,10 +52,19 @@ class KyoutifyPlaybackService : MediaSessionService() {
 
     private var crossfadeWatcherJob: Job? = null
     private var isCrossfading = false
+    private var currentFavoriteIds: Set<Long> = emptySet()
+
+    private val cmdToggleFavorite = SessionCommand(ACTION_TOGGLE_FAVORITE, Bundle.EMPTY)
+    private val cmdCycleRepeat = SessionCommand(ACTION_CYCLE_REPEAT, Bundle.EMPTY)
+    private val cmdToggleShuffle = SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY)
 
     override fun onCreate() {
         super.onCreate()
-        mixerController = (application as KyoutifyApplication).container.audioMixerController
+        val container = (application as KyoutifyApplication).container
+        mixerController = container.audioMixerController
+        val repository = container.musicRepository
+
+        ensureFocusNotificationChannel()
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -74,16 +95,29 @@ class KyoutifyPlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 syncWidget()
+                refreshMediaButtonPreferences()
                 if (isPlaying) startCrossfadeWatcher() else crossfadeWatcherJob?.cancel()
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 syncWidget()
+                refreshMediaButtonPreferences()
+            }
+
+            override fun onRepeatModeChanged(repeatMode: Int) {
+                refreshMediaButtonPreferences()
+            }
+
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                refreshMediaButtonPreferences()
             }
         })
 
         mixerController.setPlaybackParamsCallback { speed, pitch ->
             player.playbackParameters = PlaybackParameters(speed, pitch)
+        }
+        mixerController.setSkipSilenceCallback { skipSilence ->
+            player.skipSilenceEnabled = skipSilence
         }
 
         val sessionActivityIntent = PendingIntent.getActivity(
@@ -98,6 +132,8 @@ class KyoutifyPlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityIntent)
+            .setCallback(KyoutifySessionCallback(container))
+            .setMediaButtonPreferences(buildMediaButtonPreferences())
             .build()
 
         val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
@@ -108,6 +144,106 @@ class KyoutifyPlaybackService : MediaSessionService() {
                 setSmallIcon(R.drawable.ic_music_notification)
             }
         setMediaNotificationProvider(notificationProvider)
+
+        serviceScope.launch {
+            repository.favoriteTrackIds.collectLatest { favIds ->
+                currentFavoriteIds = favIds
+                refreshMediaButtonPreferences()
+            }
+        }
+    }
+
+    private inner class KyoutifySessionCallback(
+        private val container: com.example.AppContainer
+    ) : MediaSession.Callback {
+
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): MediaSession.ConnectionResult {
+            val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                .buildUpon()
+                .add(cmdToggleFavorite)
+                .add(cmdCycleRepeat)
+                .add(cmdToggleShuffle)
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(sessionCommands)
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle
+        ): ListenableFuture<SessionResult> {
+            when (customCommand.customAction) {
+                ACTION_TOGGLE_FAVORITE -> {
+                    val trackId = session.player.currentMediaItem?.mediaId?.toLongOrNull()
+                    if (trackId != null) {
+                        val isCurrentlyFav = trackId in currentFavoriteIds
+                        serviceScope.launch {
+                            container.musicRepository.toggleFavorite(trackId, isCurrentlyFav)
+                        }
+                    }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                ACTION_CYCLE_REPEAT -> {
+                    session.player.repeatMode = when (session.player.repeatMode) {
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                        else -> Player.REPEAT_MODE_OFF
+                    }
+                    refreshMediaButtonPreferences()
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                ACTION_TOGGLE_SHUFFLE -> {
+                    session.player.shuffleModeEnabled = !session.player.shuffleModeEnabled
+                    refreshMediaButtonPreferences()
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+            }
+            return super.onCustomCommand(session, controller, customCommand, args)
+        }
+    }
+
+    private fun buildMediaButtonPreferences(): ImmutableList<CommandButton> {
+        val currentTrackId = player.currentMediaItem?.mediaId?.toLongOrNull()
+        val isFav = currentTrackId != null && currentTrackId in currentFavoriteIds
+
+        val favoriteButton = CommandButton.Builder(
+            if (isFav) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED
+        )
+            .setDisplayName(if (isFav) "Hapus dari Disukai" else "Sukai Lagu")
+            .setSessionCommand(cmdToggleFavorite)
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .build()
+
+        val repeatIcon = when (player.repeatMode) {
+            Player.REPEAT_MODE_ONE -> CommandButton.ICON_REPEAT_ONE
+            Player.REPEAT_MODE_ALL -> CommandButton.ICON_REPEAT_ALL
+            else -> CommandButton.ICON_REPEAT_OFF
+        }
+        val repeatButton = CommandButton.Builder(repeatIcon)
+            .setDisplayName("Mode Ulangi")
+            .setSessionCommand(cmdCycleRepeat)
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .build()
+
+        val shuffleButton = CommandButton.Builder(
+            if (player.shuffleModeEnabled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF
+        )
+            .setDisplayName("Acak Lagu")
+            .setSessionCommand(cmdToggleShuffle)
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .build()
+
+        return ImmutableList.of(favoriteButton, repeatButton, shuffleButton)
+    }
+
+    private fun refreshMediaButtonPreferences() {
+        mediaSession?.setMediaButtonPreferences(buildMediaButtonPreferences())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -125,15 +261,37 @@ class KyoutifyPlaybackService : MediaSessionService() {
                 else if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem()
                 syncWidget()
             }
+            ACTION_UPDATE_FOCUS_NOTIFICATION -> {
+                val title = intent.getStringExtra(EXTRA_FOCUS_TITLE)
+                val body = intent.getStringExtra(EXTRA_FOCUS_BODY)
+                val active = intent.getBooleanExtra(EXTRA_FOCUS_ACTIVE, false)
+                updateFocusNotification(this, active, title.orEmpty(), body.orEmpty())
+            }
         }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun ensureFocusNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val channel = NotificationChannel(
+                FOCUS_CHANNEL_ID,
+                getString(R.string.focus_channel_name),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = getString(R.string.focus_channel_desc)
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(channel)
+        }
     }
 
     private fun startCrossfadeWatcher() {
         if (crossfadeWatcherJob?.isActive == true) return
         crossfadeWatcherJob = serviceScope.launch {
             while (isActive && player.isPlaying) {
-                val crossfadeSec = mixerController.state.value.crossfadeSeconds
+                val mixerSnapshot = mixerController.state.value
+                val crossfadeSec = if (mixerSnapshot.gaplessEnabled) 0 else mixerSnapshot.crossfadeSeconds
                 val crossfadeMs = crossfadeSec * 1000L
                 val duration = player.duration
                 val position = player.currentPosition
@@ -160,7 +318,6 @@ class KyoutifyPlaybackService : MediaSessionService() {
         if (outgoingItem == null) return
         isCrossfading = true
 
-        // Spawn temporary fade-out player for overlapping outgoing tail
         val outgoingPlayer = ExoPlayer.Builder(this).build().apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
@@ -175,7 +332,6 @@ class KyoutifyPlaybackService : MediaSessionService() {
             play()
         }
 
-        // Advance primary player immediately with smooth fade-in
         player.volume = 0f
         player.seekToNextMediaItem()
 
@@ -232,7 +388,59 @@ class KyoutifyPlaybackService : MediaSessionService() {
 
     companion object {
         const val CHANNEL_ID = "kyoutify_playback_channel"
+        const val FOCUS_CHANNEL_ID = "kyoutify_focus_channel"
         const val NOTIFICATION_ID = 1001
+        const val FOCUS_NOTIFICATION_ID = 1002
         const val EXTRA_OPEN_NOW_PLAYING = "extra_open_now_playing"
+
+        const val ACTION_TOGGLE_FAVORITE = "com.example.kyoutify.ACTION_TOGGLE_FAVORITE"
+        const val ACTION_CYCLE_REPEAT = "com.example.kyoutify.ACTION_CYCLE_REPEAT"
+        const val ACTION_TOGGLE_SHUFFLE = "com.example.kyoutify.ACTION_TOGGLE_SHUFFLE"
+
+        const val ACTION_UPDATE_FOCUS_NOTIFICATION = "com.example.kyoutify.UPDATE_FOCUS_NOTIFICATION"
+        const val EXTRA_FOCUS_ACTIVE = "extra_focus_active"
+        const val EXTRA_FOCUS_TITLE = "extra_focus_title"
+        const val EXTRA_FOCUS_BODY = "extra_focus_body"
+
+        fun updateFocusNotification(
+            context: Context,
+            active: Boolean,
+            title: String,
+            body: String
+        ) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            if (!active) {
+                nm.cancel(FOCUS_NOTIFICATION_ID)
+                return
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    FOCUS_CHANNEL_ID,
+                    context.getString(R.string.focus_channel_name),
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = context.getString(R.string.focus_channel_desc)
+                    setShowBadge(false)
+                }
+                nm.createNotificationChannel(channel)
+            }
+            val openAppIntent = PendingIntent.getActivity(
+                context,
+                12,
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                },
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val notification = NotificationCompat.Builder(context, FOCUS_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notif_timer)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setOngoing(true)
+                .setSilent(true)
+                .setContentIntent(openAppIntent)
+                .build()
+            runCatching { nm.notify(FOCUS_NOTIFICATION_ID, notification) }
+        }
     }
 }

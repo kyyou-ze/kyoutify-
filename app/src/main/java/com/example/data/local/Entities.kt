@@ -43,6 +43,7 @@ data class FavoriteTrackEntity(
 data class TrackLyricsEntity(
     @PrimaryKey val trackId: Long,
     val rawLrc: String,
+    val syncOffsetMs: Long = 0L,
     val updatedAt: Long = System.currentTimeMillis()
 )
 
@@ -87,4 +88,48 @@ data class DeviceAudioProfileEntity(
     val bassBoostStrength: Int,
     val virtualizerStrength: Int,
     val autoLevelEnabled: Boolean
+)
+
+@Entity(tableName = "track_bookmarks")
+data class TrackBookmarkEntity(
+    @PrimaryKey val trackId: Long,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "track_mood_tags",
+    primaryKeys = ["trackId", "moodTag"],
+    indices = [Index("trackId"), Index("moodTag")]
+)
+data class TrackMoodTagEntity(
+    val trackId: Long,
+    val moodTag: String,
+    val addedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "track_audio_info")
+data class TrackAudioInfoEntity(
+    @PrimaryKey val trackId: Long,
+    val formatLabel: String,
+    val sampleRateHz: Int,
+    val bitrateKbps: Int,
+    val bitDepth: Int,
+    val isHiRes: Boolean,
+    val genre: String?,
+    val replayGainDb: Float?,
+    val inspectedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "monthly_play_stats",
+    primaryKeys = ["yearMonth", "trackId"],
+    indices = [Index("yearMonth")]
+)
+data class MonthlyPlayStatsEntity(
+    val yearMonth: String,
+    val trackId: Long,
+    val playCount: Int = 0,
+    val totalListenMs: Long = 0L
 )

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -37,6 +38,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.repository.ListeningStatsSummary
+import com.example.data.repository.MonthlyRecapSummary
 import com.example.model.PlaylistSummary
 import com.example.model.Track
 import com.example.model.formatDuration
@@ -69,12 +72,14 @@ fun PlaylistsScreen(
     allTracks: List<Track>,
     favoriteTracks: List<Track>,
     listeningStats: ListeningStatsSummary,
+    monthlyRecap: MonthlyRecapSummary = MonthlyRecapSummary(),
     onOpenPlaylist: (Long) -> Unit,
     onPlayFavorites: () -> Unit,
     onPlayTrackList: (List<Track>) -> Unit,
     onCreatePlaylist: (name: String, description: String) -> Unit,
     onUpdatePlaylist: (id: Long, name: String, description: String) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
+    onImportM3u8: () -> Unit = {},
     bottomContentPadding: Dp,
     modifier: Modifier = Modifier
 ) {
@@ -97,17 +102,96 @@ fun PlaylistsScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             item {
-                Text(
-                    text = "Playlist",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "Kumpulan lagu pilihan & statistik mendengarkan",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Playlist",
+                            style = MaterialTheme.typography.displaySmall,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "Kumpulan lagu pilihan & kilas balik lokal",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onImportM3u8,
+                        border = BorderStroke(1.dp, SoftOutlineVariant),
+                        modifier = Modifier.testTag("import_m3u8_button")
+                    ) {
+                        Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Impor .m3u8")
+                    }
+                }
                 Spacer(modifier = Modifier.height(6.dp))
+            }
+
+            // Local Monthly Recap Card
+            if (monthlyRecap.monthDisplayLabel.isNotBlank()) {
+                item {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("monthly_recap_card"),
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Kilas Balik ${monthlyRecap.monthDisplayLabel}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${monthlyRecap.totalPlays} putar • ${monthlyRecap.totalMinutes} menit • Artis: ${monthlyRecap.topArtist ?: "—"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (monthlyRecap.topTracks.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = { onPlayTrackList(monthlyRecap.topTracks) },
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayArrow,
+                                            contentDescription = "Putar lagu teratas bulan ini",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                            if (monthlyRecap.paletteArtworkUris.isNotEmpty()) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    monthlyRecap.paletteArtworkUris.take(5).forEach { uri ->
+                                        KyoutifyAlbumArt(
+                                            artworkUri = uri,
+                                            contentDescription = null,
+                                            size = 40.dp,
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Listening Statistics Card

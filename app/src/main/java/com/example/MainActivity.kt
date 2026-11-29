@@ -35,7 +35,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val mixerState by viewModel.mixerState.collectAsStateWithLifecycle()
-            KyoutifyTheme(accentTheme = mixerState.accentTheme) {
+            val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+            KyoutifyTheme(
+                accentTheme = mixerState.accentTheme,
+                artworkUri = playbackState.currentTrack?.artworkUri,
+                dynamicArtworkEnabled = mixerState.dynamicArtworkThemeEnabled
+            ) {
                 KyoutifyApp(
                     viewModel = viewModel,
                     openNowPlayingSignal = openNowPlayingSignal

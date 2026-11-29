@@ -7,17 +7,21 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,7 +41,10 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FileOpen
@@ -55,6 +62,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,7 +74,9 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,18 +90,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
+import com.example.model.LyricLine
 import com.example.model.LyricsData
 import com.example.model.LyricsSource
 import com.example.model.Track
@@ -99,19 +112,23 @@ import com.example.model.formatDuration
 import com.example.playback.PlaybackUiState
 import com.example.ui.theme.BgDeep
 import com.example.ui.theme.FrauncesFontFamily
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.SoftOutlineVariant
 import com.example.ui.theme.SurfaceBase
 import com.example.ui.theme.SurfaceCard
 import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextMuted
+import kotlin.math.abs
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NowPlayingScreen(
     playbackState: PlaybackUiState,
     lyrics: LyricsData,
     visualizerBars: List<Float>,
     isFavorite: Boolean,
+    isFetchingRemote: Boolean = false,
+    windDownEnabled: Boolean = true,
     onCollapse: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -125,14 +142,32 @@ fun NowPlayingScreen(
     onEditLyrics: (Track) -> Unit,
     onImportLrcFile: () -> Unit,
     onJumpToQueueIndex: (Int) -> Unit,
-    onSetSleepTimer: (Int?) -> Unit
+    onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
+    onRemoveFromQueue: (Int) -> Unit = {},
+    onSetSleepTimer: (Int?) -> Unit,
+    onToggleWindDown: (Boolean) -> Unit = {},
+    onRestartFromBeginning: () -> Unit = {},
+    onToggleManualBookmark: () -> Unit = {},
+    onAdjustLyricsOffset: (Long, Boolean) -> Unit = { _, _ -> },
+    onAutoFetchLyrics: (Track) -> Unit = {},
+    onOpenCarMode: () -> Unit = {},
+    onOpenPomodoro: () -> Unit = {},
+    onFeedback: (String) -> Unit = {}
 ) {
     BackHandler(onBack = onCollapse)
 
     val track = playbackState.currentTrack ?: return
     var showLyricsTab by remember { mutableStateOf(false) }
+    var useVinylStyle by remember { mutableStateOf(true) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showTimerMenu by remember { mutableStateOf(false) }
+    var showDualLanguage by remember { mutableStateOf(true) }
+    var showAudioTechDialog by remember { mutableStateOf(false) }
+    var lyricCardStartLine by remember { mutableStateOf<Int?>(null) }
+
+    // Full-screen gestures state: brightness dimmer (right-edge vertical drag) & precision seek (art horizontal drag)
+    var screenDimmerAlpha by remember { mutableFloatStateOf(0f) }
+    var gestureSeekDeltaMs by remember { mutableStateOf<Long?>(null) }
 
     val activeLineIndex = remember(lyrics, playbackState.positionMs) {
         lyrics.activeLineIndex(playbackState.positionMs)
@@ -197,57 +232,159 @@ fun NowPlayingScreen(
                     }
                 }
 
-                Box {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = { showTimerMenu = true },
+                        onClick = onOpenPomodoro,
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("sleep_timer_button")
+                            .size(42.dp)
+                            .testTag("now_playing_pomodoro_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Bedtime,
-                            contentDescription = "Pengatur waktu tidur",
-                            tint = if (playbackState.sleepTimerRemainingMs != null) {
+                            imageVector = KyoutifyIcons.TimerFocus,
+                            contentDescription = "Mode Fokus Pomodoro",
+                            tint = if (playbackState.pomodoro.isActive) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
-                            }
+                            },
+                            modifier = Modifier.size(20.dp)
                         )
                     }
 
-                    DropdownMenu(
-                        expanded = showTimerMenu,
-                        onDismissRequest = { showTimerMenu = false },
-                        containerColor = SurfaceElevated
+                    IconButton(
+                        onClick = onOpenCarMode,
+                        modifier = Modifier
+                            .size(42.dp)
+                            .testTag("now_playing_car_mode_button")
                     ) {
-                        listOf(null to "Matikan timer", 15 to "15 menit", 30 to "30 menit", 60 to "60 menit")
-                            .forEach { (mins, label) ->
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    onClick = {
-                                        showTimerMenu = false
-                                        onSetSleepTimer(mins)
+                        Icon(
+                            imageVector = KyoutifyIcons.DirectionsCar,
+                            contentDescription = "Mode Berkendara",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Box {
+                        IconButton(
+                            onClick = { showTimerMenu = true },
+                            modifier = Modifier
+                                .size(42.dp)
+                                .testTag("sleep_timer_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bedtime,
+                                contentDescription = "Pengatur waktu tidur",
+                                tint = if (playbackState.sleepTimerRemainingMs != null) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showTimerMenu,
+                            onDismissRequest = { showTimerMenu = false },
+                            containerColor = SurfaceElevated
+                        ) {
+                            listOf(null to "Matikan timer", 15 to "15 menit", 30 to "30 menit", 60 to "60 menit")
+                                .forEach { (mins, label) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = {
+                                            showTimerMenu = false
+                                            onSetSleepTimer(mins)
+                                        }
+                                    )
+                                }
+                            HorizontalDivider(color = SoftOutlineVariant)
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text("Wind-Down Malam", modifier = Modifier.weight(1f))
+                                        Switch(
+                                            checked = windDownEnabled,
+                                            onCheckedChange = onToggleWindDown
+                                        )
                                     }
-                                )
-                            }
+                                },
+                                onClick = { onToggleWindDown(!windDownEnabled) }
+                            )
+                        }
                     }
                 }
             }
 
-            playbackState.sleepTimerRemainingMs?.let { remaining ->
-                Text(
-                    text = "Timer tidur (fade-out 10d): ${formatDuration(remaining)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                )
+            // Status indicators row (Sleep timer, Wind-Down, Pomodoro, Bookmark resume, Brightness dimmer)
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                playbackState.sleepTimerRemainingMs?.let { remaining ->
+                    StatusPillBadge(
+                        text = if (playbackState.isWindDownActive) {
+                            "Wind-Down Malam: ${formatDuration(remaining)}"
+                        } else {
+                            "Timer tidur: ${formatDuration(remaining)}"
+                        }
+                    )
+                }
+                if (playbackState.pomodoro.isActive) {
+                    StatusPillBadge(
+                        text = "${playbackState.pomodoro.phase.label}: ${formatDuration(playbackState.pomodoro.remainingMs)}",
+                        onClick = onOpenPomodoro
+                    )
+                }
+                playbackState.resumedFromBookmarkMs?.let { resumedMs ->
+                    StatusPillBadge(
+                        text = "Dilanjutkan ${formatDuration(resumedMs)} • Ulang awal",
+                        onClick = onRestartFromBeginning
+                    )
+                }
+                if (screenDimmerAlpha > 0.04f) {
+                    StatusPillBadge(
+                        text = "Redup ${(screenDimmerAlpha / 0.72f * 100).toInt()}% • Ketuk terang",
+                        onClick = { screenDimmerAlpha = 0f }
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
                 val availableWidth = maxWidth
                 val isWide = availableWidth >= 700.dp
+
+                val artworkGestureModifier = Modifier.pointerInput(track.id, playbackState.durationMs, playbackState.positionMs) {
+                    var accum = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { accum = 0f },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            accum += dragAmount
+                            val deltaMs = (accum * 45f).toLong()
+                            gestureSeekDeltaMs = deltaMs
+                        },
+                        onDragCancel = { gestureSeekDeltaMs = null },
+                        onDragEnd = {
+                            val delta = gestureSeekDeltaMs ?: 0L
+                            if (abs(delta) >= 1000L && playbackState.durationMs > 0L) {
+                                val target = (playbackState.positionMs + delta)
+                                    .coerceIn(0L, playbackState.durationMs)
+                                onSeekTo(target)
+                            }
+                            gestureSeekDeltaMs = null
+                        }
+                    )
+                }
 
                 if (isWide) {
                     Row(
@@ -256,28 +393,61 @@ fun NowPlayingScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(artworkGestureModifier),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            CoverArtHero(track = track, maxArtSize = 300.dp)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(28.dp))
+                                    .clickable { useVinylStyle = !useVinylStyle }
+                                    .testTag("toggle_vinyl_cover_style")
+                            ) {
+                                if (useVinylStyle) {
+                                    VinylDiscArtwork(
+                                        track = track,
+                                        isPlaying = playbackState.isPlaying,
+                                        discSize = 300.dp
+                                    )
+                                } else {
+                                    CoverArtHero(track = track, maxArtSize = 280.dp)
+                                }
+                                gestureSeekDeltaMs?.let { delta ->
+                                    SeekGestureHudOverlay(
+                                        deltaMs = delta,
+                                        targetPosMs = (playbackState.positionMs + delta)
+                                            .coerceIn(0L, playbackState.durationMs.coerceAtLeast(1L))
+                                    )
+                                }
+                            }
                             Spacer(modifier = Modifier.height(14.dp))
-                            SoftWaveformVisualizer(
-                                bars = visualizerBars,
+                            AudioFrequencyVisualizer(
+                                frequencyBands = visualizerBars,
                                 isPlaying = playbackState.isPlaying,
                                 modifier = Modifier
-                                    .fillMaxWidth(0.85f)
-                                    .height(34.dp)
+                                    .fillMaxWidth(0.88f)
+                                    .height(48.dp)
+                                    .testTag("audio_frequency_visualizer")
                             )
                         }
                         Box(modifier = Modifier.weight(1f)) {
                             SyncedLyricsPanel(
                                 track = track,
                                 lyrics = lyrics,
+                                positionMs = playbackState.positionMs,
                                 activeLineIndex = activeLineIndex,
+                                showDualLanguage = showDualLanguage,
+                                isFetchingRemote = isFetchingRemote,
+                                onToggleDualLanguage = { showDualLanguage = !showDualLanguage },
                                 onSeekToLine = onSeekTo,
                                 onEditLyrics = { onEditLyrics(track) },
-                                onImportLrcFile = onImportLrcFile
+                                onImportLrcFile = onImportLrcFile,
+                                onAdjustOffset = onAdjustLyricsOffset,
+                                onAutoFetchLyrics = { onAutoFetchLyrics(track) },
+                                onOpenLyricCard = { startIdx -> lyricCardStartLine = startIdx }
                             )
                         }
                     }
@@ -288,39 +458,72 @@ fun NowPlayingScreen(
                     ) { lyricsMode ->
                         if (!lyricsMode) {
                             Column(
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(artworkGestureModifier),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                CoverArtHero(
-                                    track = track,
-                                    maxArtSize = (availableWidth - 56.dp).coerceAtMost(290.dp)
-                                )
+                                val heroSize = (availableWidth - 40.dp).coerceAtMost(284.dp)
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(28.dp))
+                                        .clickable { useVinylStyle = !useVinylStyle }
+                                        .testTag("toggle_vinyl_cover_style")
+                                ) {
+                                    if (useVinylStyle) {
+                                        VinylDiscArtwork(
+                                            track = track,
+                                            isPlaying = playbackState.isPlaying,
+                                            discSize = heroSize
+                                        )
+                                    } else {
+                                        CoverArtHero(
+                                            track = track,
+                                            maxArtSize = (heroSize - 16.dp).coerceAtLeast(180.dp)
+                                        )
+                                    }
+                                    gestureSeekDeltaMs?.let { delta ->
+                                        SeekGestureHudOverlay(
+                                            deltaMs = delta,
+                                            targetPosMs = (playbackState.positionMs + delta)
+                                                .coerceIn(0L, playbackState.durationMs.coerceAtLeast(1L))
+                                        )
+                                    }
+                                }
                                 Spacer(modifier = Modifier.height(14.dp))
-                                SoftWaveformVisualizer(
-                                    bars = visualizerBars,
+                                AudioFrequencyVisualizer(
+                                    frequencyBands = visualizerBars,
                                     isPlaying = playbackState.isPlaying,
                                     modifier = Modifier
-                                        .fillMaxWidth(0.82f)
-                                        .height(32.dp)
-                                        .testTag("soft_waveform_visualizer")
+                                        .fillMaxWidth(0.88f)
+                                        .height(46.dp)
+                                        .testTag("audio_frequency_visualizer")
                                 )
                             }
                         } else {
                             SyncedLyricsPanel(
                                 track = track,
                                 lyrics = lyrics,
+                                positionMs = playbackState.positionMs,
                                 activeLineIndex = activeLineIndex,
+                                showDualLanguage = showDualLanguage,
+                                isFetchingRemote = isFetchingRemote,
+                                onToggleDualLanguage = { showDualLanguage = !showDualLanguage },
                                 onSeekToLine = onSeekTo,
                                 onEditLyrics = { onEditLyrics(track) },
-                                onImportLrcFile = onImportLrcFile
+                                onImportLrcFile = onImportLrcFile,
+                                onAdjustOffset = onAdjustLyricsOffset,
+                                onAutoFetchLyrics = { onAutoFetchLyrics(track) },
+                                onOpenLyricCard = { startIdx -> lyricCardStartLine = startIdx }
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -341,6 +544,49 @@ fun NowPlayingScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (track.isHiRes) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                        } else {
+                            SurfaceCard
+                        },
+                        border = BorderStroke(0.5.dp, SoftOutlineVariant),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { showAudioTechDialog = true }
+                            .testTag("audio_tech_badge")
+                    ) {
+                        Text(
+                            text = track.compactAudioBadge ?: "Info Audio Lokal",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFamily
+                            ),
+                            color = if (track.isHiRes) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onToggleManualBookmark,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("now_playing_bookmark")
+                ) {
+                    val hasBookmark = track.bookmarkPositionMs > 5_000L
+                    Icon(
+                        imageVector = if (hasBookmark) KyoutifyIcons.BookmarkFilled else KyoutifyIcons.BookmarkOutline,
+                        contentDescription = "Simpan / hapus bookmark posisi",
+                        tint = if (hasBookmark) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -371,7 +617,7 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             val durationMs = playbackState.durationMs.coerceAtLeast(1L)
             var isSeeking by remember { mutableStateOf(false) }
@@ -546,6 +792,30 @@ fun NowPlayingScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
         }
+
+        // Right-edge invisible vertical drag zone for dimming screen in dark rooms
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .width(24.dp)
+                .fillMaxHeight(0.55f)
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures { change, dragAmount ->
+                        change.consume()
+                        screenDimmerAlpha = (screenDimmerAlpha + dragAmount / 520f).coerceIn(0f, 0.72f)
+                    }
+                }
+                .testTag("screen_dimmer_gesture_strip")
+        )
+
+        // Soft non-blocking dimmer overlay
+        if (screenDimmerAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = screenDimmerAlpha))
+            )
+        }
     }
 
     if (showQueueSheet) {
@@ -560,15 +830,20 @@ fun NowPlayingScreen(
                     .padding(bottom = 24.dp)
             ) {
                 Text(
-                    text = "Antrean Pemutaran",
+                    text = "Antrean Putar Cerdas",
                     style = MaterialTheme.typography.titleLarge
+                )
+                Text(
+                    text = "Atur urutan lagu atau hapus dari antrean",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    itemsIndexed(playbackState.queue) { index, item ->
+                    itemsIndexed(playbackState.queue, key = { idx, item -> "${item.id}_$idx" }) { index, item ->
                         val active = index == playbackState.currentIndex
                         Surface(
                             modifier = Modifier
@@ -589,13 +864,20 @@ fun NowPlayingScreen(
                                 modifier = Modifier.padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Icon(
+                                    imageVector = KyoutifyIcons.DragHandle,
+                                    contentDescription = null,
+                                    tint = TextMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
                                 KyoutifyAlbumArt(
                                     artworkUri = item.artworkUri,
                                     contentDescription = null,
-                                    size = 42.dp,
+                                    size = 40.dp,
                                     shape = RoundedCornerShape(10.dp)
                                 )
-                                Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = item.title,
@@ -605,18 +887,50 @@ fun NowPlayingScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = item.artist,
+                                        text = "${item.artist} • ${formatDuration(item.durationMs)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Text(
-                                    text = formatDuration(item.durationMs),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextMuted
-                                )
+                                if (index > 0) {
+                                    IconButton(
+                                        onClick = { onMoveQueueItem(index, index - 1) },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ArrowUpward,
+                                            contentDescription = "Naikkan urutan",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                if (index < playbackState.queue.lastIndex) {
+                                    IconButton(
+                                        onClick = { onMoveQueueItem(index, index + 1) },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ArrowDownward,
+                                            contentDescription = "Turunkan urutan",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                if (!active) {
+                                    IconButton(
+                                        onClick = { onRemoveFromQueue(index) },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Hapus dari antrean",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -624,34 +938,75 @@ fun NowPlayingScreen(
             }
         }
     }
+
+    if (showAudioTechDialog) {
+        AudioTechInfoDialog(
+            track = track,
+            onDismiss = { showAudioTechDialog = false }
+        )
+    }
+
+    lyricCardStartLine?.let { startIdx ->
+        LyricCardExportSheet(
+            track = track,
+            lines = lyrics.lines,
+            initialFocusIndex = startIdx,
+            onDismiss = { lyricCardStartLine = null },
+            onFeedback = onFeedback
+        )
+    }
 }
 
 @Composable
-private fun SoftWaveformVisualizer(
-    bars: List<Float>,
-    isPlaying: Boolean,
-    modifier: Modifier = Modifier
+private fun StatusPillBadge(
+    text: String,
+    onClick: (() -> Unit)? = null
 ) {
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+        modifier = if (onClick != null) {
+            Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onClick)
+        } else {
+            Modifier
+        }
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
 
-    Canvas(modifier = modifier) {
-        val count = bars.size.coerceAtLeast(1)
-        val gap = 4.dp.toPx()
-        val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2.dp.toPx())
-        val centerY = size.height / 2f
-
-        for (i in 0 until count) {
-            val raw = if (isPlaying) bars.getOrElse(i) { 0.1f } else 0.08f
-            val h = (raw.coerceIn(0.08f, 1f) * size.height).coerceAtLeast(4.dp.toPx())
-            val x = i * (barWidth + gap)
-            val top = centerY - h / 2f
-            val color = if (i % 3 == 0) secondary.copy(alpha = 0.65f) else primary.copy(alpha = 0.78f)
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(x, top),
-                size = Size(barWidth, h),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+@Composable
+private fun SeekGestureHudOverlay(
+    deltaMs: Long,
+    targetPosMs: Long
+) {
+    val sign = if (deltaMs >= 0) "+" else "-"
+    val absSecs = abs(deltaMs) / 1000L
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = BgDeep.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "$sign${absSecs}d",
+                style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFamily),
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = "Ke ${formatDuration(targetPosMs)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }
@@ -682,10 +1037,17 @@ private fun CoverArtHero(
 private fun SyncedLyricsPanel(
     track: Track,
     lyrics: LyricsData,
+    positionMs: Long,
     activeLineIndex: Int,
+    showDualLanguage: Boolean,
+    isFetchingRemote: Boolean,
+    onToggleDualLanguage: () -> Unit,
     onSeekToLine: (Long) -> Unit,
     onEditLyrics: () -> Unit,
-    onImportLrcFile: () -> Unit
+    onImportLrcFile: () -> Unit,
+    onAdjustOffset: (deltaMs: Long, reset: Boolean) -> Unit,
+    onAutoFetchLyrics: () -> Unit,
+    onOpenLyricCard: (Int) -> Unit
 ) {
     val listState = rememberLazyListState()
 
@@ -731,12 +1093,22 @@ private fun SyncedLyricsPanel(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Impor file .lrc atau tulis lirik tersinkron untuk \"${track.title}\".",
+                    text = "Unduh otomatis lirik tersinkron, impor file .lrc / ELRC, atau tulis lirik untuk \"${track.title}\".",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(18.dp))
+                FilledTonalButton(
+                    onClick = onAutoFetchLyrics,
+                    enabled = !isFetchingRemote,
+                    modifier = Modifier.testTag("auto_fetch_lyrics_empty_button")
+                ) {
+                    Icon(KyoutifyIcons.CloudFetch, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isFetchingRemote) "Mengunduh…" else "Cari Lirik Otomatis")
+                }
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = onImportLrcFile) {
                         Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -755,36 +1127,148 @@ private fun SyncedLyricsPanel(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val sourceLabel = when (lyrics.source) {
-                        LyricsSource.LOCAL_SIDECAR -> if (lyrics.isSynced) "File .lrc lokal • Tersinkron" else "Lirik lokal"
-                        LyricsSource.USER_SAVED -> if (lyrics.isSynced) "Tersinkron • Ketuk baris untuk loncat" else "Teks lirik"
+                    val baseLabel = when (lyrics.source) {
+                        LyricsSource.LOCAL_SIDECAR -> if (lyrics.isSynced) "File .lrc lokal" else "Lirik lokal"
+                        LyricsSource.REMOTE_LRCLIB -> if (lyrics.isSynced) "Lirik Online" else "Teks Online"
+                        LyricsSource.USER_SAVED -> if (lyrics.isSynced) "Tersinkron" else "Teks lirik"
                         else -> "Lirik"
+                    }
+                    val sourceLabel = buildString {
+                        append(baseLabel)
+                        if (lyrics.hasEnhancedWords) append(" • ELRC")
+                        if (lyrics.hasDualLanguage) append(" • 2 Bahasa")
                     }
                     Text(
                         text = sourceLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    IconButton(
-                        onClick = onEditLyrics,
-                        modifier = Modifier.size(40.dp)
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (lyrics.hasDualLanguage) {
+                            IconButton(
+                                onClick = onToggleDualLanguage,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("toggle_dual_language_button")
+                            ) {
+                                Icon(
+                                    imageVector = KyoutifyIcons.TranslateDual,
+                                    contentDescription = "Tampilkan/sembunyikan terjemahan",
+                                    tint = if (showDualLanguage) MaterialTheme.colorScheme.primary else TextMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { onOpenLyricCard(activeLineIndex.coerceAtLeast(0)) },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("open_lyric_card_button")
+                        ) {
+                            Icon(
+                                imageVector = KyoutifyIcons.ShareCard,
+                                contentDescription = "Ekspor kartu lirik",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onAutoFetchLyrics,
+                            enabled = !isFetchingRemote,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = KyoutifyIcons.CloudFetch,
+                                contentDescription = "Muat ulang lirik online",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onEditLyrics,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Ubah lirik",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Real-time Lyric Sync Offset Quick Bar (+/- 0.5 detik)
+                if (lyrics.isSynced) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = "Ubah lirik",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            text = "Sinkron:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = SurfaceElevated,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onAdjustOffset(-500L, false) }
+                                .testTag("lyric_offset_minus")
+                        ) {
+                            Text(
+                                text = "-0,5d",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = SurfaceElevated,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onAdjustOffset(500L, false) }
+                                .testTag("lyric_offset_plus")
+                        ) {
+                            Text(
+                                text = "+0,5d",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                        val offsetSec = lyrics.userOffsetMs / 1000f
+                        Text(
+                            text = "%+.1fd".format(offsetSec),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                            color = if (lyrics.userOffsetMs != 0L) MaterialTheme.colorScheme.primary else TextMuted
+                        )
+                        if (lyrics.userOffsetMs != 0L) {
+                            TextButton(
+                                onClick = { onAdjustOffset(0L, true) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier.height(24.dp)
+                            ) {
+                                Text("Reset", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
                     }
                 }
 
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
@@ -797,41 +1281,125 @@ private fun SyncedLyricsPanel(
                         )
                         val alpha by animateFloatAsState(
                             targetValue = if (!lyrics.isSynced || isActive) 1f else 0.42f,
-                            animationSpec = tween(250),
+                            animationSpec = tween(220),
                             label = "lyric_alpha"
                         )
-                        val color by animateColorAsState(
-                            targetValue = if (isActive) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            animationSpec = tween(250),
-                            label = "lyric_color"
-                        )
+                        val inactiveColor = MaterialTheme.colorScheme.onSurface
+                        val activePrimaryColor = MaterialTheme.colorScheme.primary
+                        val sungSegmentColor = MaterialTheme.colorScheme.secondary
 
-                        Text(
-                            text = line.text,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontFamily = if (isActive) FrauncesFontFamily else MaterialTheme.typography.titleLarge.fontFamily,
-                                fontSize = if (isActive) 22.sp else 18.sp,
-                                lineHeight = if (isActive) 30.sp else 26.sp,
-                                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
-                            ),
-                            color = color,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .scale(scale)
-                                .alpha(alpha)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable(enabled = lyrics.isSynced) {
-                                    onSeekToLine(line.timestampMs)
+                        if (line.isInstrumental) {
+                            Text(
+                                text = "♪  •  •  •  ♪",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (isActive) activePrimaryColor else TextMuted.copy(alpha = 0.55f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .alpha(if (isActive) 1f else 0.35f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = lyrics.isSynced) {
+                                        onSeekToLine(line.timestampMs)
+                                    }
+                                    .padding(vertical = 2.dp)
+                            )
+                        } else if (isActive && line.segments.isNotEmpty()) {
+                            val styledLine = buildEnhancedLineAnnotatedString(
+                                line = line,
+                                positionMs = positionMs,
+                                currentWordColor = activePrimaryColor,
+                                sungWordColor = sungSegmentColor,
+                                upcomingWordColor = inactiveColor.copy(alpha = 0.45f)
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .scale(scale)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onSeekToLine(line.timestampMs) }
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = styledLine,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = FrauncesFontFamily,
+                                        fontSize = 22.sp,
+                                        lineHeight = 31.sp
+                                    )
+                                )
+                                if (showDualLanguage && line.secondaryText != null) {
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = line.secondaryText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = sungSegmentColor.copy(alpha = 0.9f)
+                                    )
                                 }
-                                .padding(vertical = 4.dp)
-                        )
+                            }
+                        } else {
+                            val lineColor by animateColorAsState(
+                                targetValue = if (isActive) activePrimaryColor else inactiveColor,
+                                animationSpec = tween(220),
+                                label = "lyric_color"
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .scale(scale)
+                                    .alpha(alpha)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = lyrics.isSynced) {
+                                        onSeekToLine(line.timestampMs)
+                                    }
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = line.text,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = if (isActive) FrauncesFontFamily else MaterialTheme.typography.titleLarge.fontFamily,
+                                        fontSize = if (isActive) 22.sp else 18.sp,
+                                        lineHeight = if (isActive) 30.sp else 26.sp,
+                                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = lineColor
+                                )
+                                if (showDualLanguage && line.secondaryText != null) {
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = line.secondaryText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (isActive) sungSegmentColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+private fun buildEnhancedLineAnnotatedString(
+    line: LyricLine,
+    positionMs: Long,
+    currentWordColor: androidx.compose.ui.graphics.Color,
+    sungWordColor: androidx.compose.ui.graphics.Color,
+    upcomingWordColor: androidx.compose.ui.graphics.Color
+) = buildAnnotatedString {
+    val activeSegIdx = line.activeSegmentIndex(positionMs)
+    line.segments.forEachIndexed { idx, segment ->
+        val segColor = when {
+            idx < activeSegIdx -> sungWordColor
+            idx == activeSegIdx -> currentWordColor
+            else -> upcomingWordColor
+        }
+        val weight = when {
+            idx == activeSegIdx -> FontWeight.Bold
+            idx < activeSegIdx -> FontWeight.SemiBold
+            else -> FontWeight.Normal
+        }
+        withStyle(SpanStyle(color = segColor, fontWeight = weight)) {
+            append(segment.text)
         }
     }
 }

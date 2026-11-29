@@ -1,10 +1,13 @@
 package com.example.ui.theme
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
 
 val KyoutifyShapes = Shapes(
@@ -18,18 +21,35 @@ val KyoutifyShapes = Shapes(
 @Composable
 fun KyoutifyTheme(
     accentTheme: KyoutifyAccentTheme = KyoutifyAccentTheme.SAGE,
+    artworkUri: String? = null,
+    dynamicArtworkEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
+    val targetPalette = rememberArtworkAccentPalette(
+        artworkUri = artworkUri,
+        fallbackTheme = accentTheme,
+        enabled = dynamicArtworkEnabled
+    )
+
+    val animSpec = tween<androidx.compose.ui.graphics.Color>(durationMillis = 600)
+    val primary by animateColorAsState(targetPalette.primary, animSpec, label = "theme_primary")
+    val onPrimary by animateColorAsState(targetPalette.onPrimary, animSpec, label = "theme_on_primary")
+    val primaryContainer by animateColorAsState(targetPalette.primaryContainer, animSpec, label = "theme_primary_container")
+    val onPrimaryContainer by animateColorAsState(targetPalette.onPrimaryContainer, animSpec, label = "theme_on_primary_container")
+    val secondary by animateColorAsState(targetPalette.secondary, animSpec, label = "theme_secondary")
+    val secondaryContainer by animateColorAsState(targetPalette.secondaryContainer, animSpec, label = "theme_secondary_container")
+    val tertiary by animateColorAsState(targetPalette.tertiary, animSpec, label = "theme_tertiary")
+
     val colorScheme = darkColorScheme(
-        primary = accentTheme.primary,
-        onPrimary = accentTheme.onPrimary,
-        primaryContainer = accentTheme.primaryContainer,
-        onPrimaryContainer = accentTheme.onPrimaryContainer,
-        secondary = accentTheme.secondary,
+        primary = primary,
+        onPrimary = onPrimary,
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = onPrimaryContainer,
+        secondary = secondary,
         onSecondary = BgDeep,
-        secondaryContainer = accentTheme.secondaryContainer,
+        secondaryContainer = secondaryContainer,
         onSecondaryContainer = TextPrimary,
-        tertiary = SlateTertiary,
+        tertiary = tertiary,
         onTertiary = SlateOnTertiary,
         tertiaryContainer = SlateContainer,
         onTertiaryContainer = TextPrimary,

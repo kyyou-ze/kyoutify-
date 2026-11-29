@@ -16,9 +16,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ImportedTrackEntity::class,
         TrackMetadataOverrideEntity::class,
         TrackPlayStatsEntity::class,
-        DeviceAudioProfileEntity::class
+        DeviceAudioProfileEntity::class,
+        TrackBookmarkEntity::class,
+        TrackMoodTagEntity::class,
+        TrackAudioInfoEntity::class,
+        MonthlyPlayStatsEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class KyoutifyDatabase : RoomDatabase() {
@@ -71,13 +75,70 @@ abstract class KyoutifyDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE track_lyrics ADD COLUMN syncOffsetMs INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS track_bookmarks (
+                        trackId INTEGER NOT NULL PRIMARY KEY,
+                        positionMs INTEGER NOT NULL,
+                        durationMs INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS track_mood_tags (
+                        trackId INTEGER NOT NULL,
+                        moodTag TEXT NOT NULL,
+                        addedAt INTEGER NOT NULL,
+                        PRIMARY KEY(trackId, moodTag)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_track_mood_tags_trackId ON track_mood_tags(trackId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_track_mood_tags_moodTag ON track_mood_tags(moodTag)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS track_audio_info (
+                        trackId INTEGER NOT NULL PRIMARY KEY,
+                        formatLabel TEXT NOT NULL,
+                        sampleRateHz INTEGER NOT NULL,
+                        bitrateKbps INTEGER NOT NULL,
+                        bitDepth INTEGER NOT NULL,
+                        isHiRes INTEGER NOT NULL,
+                        genre TEXT,
+                        replayGainDb REAL,
+                        inspectedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS monthly_play_stats (
+                        yearMonth TEXT NOT NULL,
+                        trackId INTEGER NOT NULL,
+                        playCount INTEGER NOT NULL,
+                        totalListenMs INTEGER NOT NULL,
+                        PRIMARY KEY(yearMonth, trackId)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_monthly_play_stats_yearMonth ON monthly_play_stats(yearMonth)")
+            }
+        }
+
         fun getInstance(context: Context): KyoutifyDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     KyoutifyDatabase::class.java,
                     "kyoutify_db"
-                ).addMigrations(MIGRATION_1_2)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

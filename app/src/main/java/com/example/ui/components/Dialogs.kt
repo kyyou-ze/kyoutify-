@@ -249,6 +249,8 @@ fun LyricsEditorDialog(
     track: Track,
     initialRawLrc: String,
     currentPlaybackPositionMs: Long,
+    isFetchingRemote: Boolean = false,
+    onAutoFetchLyrics: () -> Unit = {},
     onImportLrcFile: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
@@ -257,8 +259,8 @@ fun LyricsEditorDialog(
     var tapSyncMode by remember { mutableStateOf(false) }
 
     val strippedLines = remember(lrcText) {
-        lrcText.lines()
-            .map { it.replace(Regex("""\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?]"""), "").trim() }
+        LrcParser.stripAllTimestamps(lrcText)
+            .lines()
             .filter { it.isNotBlank() }
     }
     var syncCursor by remember(tapSyncMode) { mutableIntStateOf(0) }
@@ -335,12 +337,27 @@ fun LyricsEditorDialog(
                         }
                     }
 
+                    FilledTonalButton(
+                        onClick = onAutoFetchLyrics,
+                        enabled = !isFetchingRemote,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auto_fetch_lyrics_dialog_button")
+                    ) {
+                        Icon(KyoutifyIcons.CloudFetch, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isFetchingRemote) "Mencari lirik…" else "Cari Lirik Otomatis")
+                    }
+
                     OutlinedTextField(
                         value = lrcText,
                         onValueChange = { lrcText = it },
-                        label = { Text("Format LRC atau teks lirik") },
+                        label = { Text("Format LRC / ELRC / Dwi-Bahasa") },
                         placeholder = {
-                            Text("[00:12.40]Baris pertama lirik\n[00:18.00]Baris kedua lirik")
+                            Text("[00:12.40]Baris asli || Terjemahan\n[00:18.00]Baris kedua lirik")
+                        },
+                        supportingText = {
+                            Text("Tips dwi-bahasa: pisahkan dengan \"||\" atau gunakan timestamp sama di baris berikutnya.")
                         },
                         minLines = 6,
                         maxLines = 9,
@@ -438,6 +455,8 @@ fun LyricsEditorDialog(
 @Composable
 fun TrackTagEditorDialog(
     track: Track,
+    isFetchingRemote: Boolean = false,
+    onAutoFetchMetadata: () -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (title: String, artist: String, album: String, pickedCoverUri: Uri?) -> Unit
 ) {
@@ -476,19 +495,35 @@ fun TrackTagEditorDialog(
                         size = 68.dp,
                         shape = RoundedCornerShape(16.dp)
                     )
-                    OutlinedButton(
-                        onClick = {
-                            photoPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("pick_album_art_button")
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Pilih Sampul")
+                        OutlinedButton(
+                            onClick = {
+                                photoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("pick_album_art_button")
+                        ) {
+                            Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Pilih Sampul")
+                        }
+                        FilledTonalButton(
+                            onClick = onAutoFetchMetadata,
+                            enabled = !isFetchingRemote,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auto_fetch_metadata_dialog_button")
+                        ) {
+                            Icon(KyoutifyIcons.CloudFetch, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (isFetchingRemote) "Mencari…" else "Cari Sampul & Lirik", maxLines = 1)
+                        }
                     }
                 }
 
@@ -536,9 +571,13 @@ fun TrackTagEditorDialog(
 @Composable
 fun ThemeAndBackupSheet(
     currentTheme: KyoutifyAccentTheme,
+    dynamicArtworkEnabled: Boolean,
+    onToggleDynamicArtwork: (Boolean) -> Unit,
     onSelectTheme: (KyoutifyAccentTheme) -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
+    onOpenFolderBlacklist: () -> Unit = {},
+    onOpenLibraryHealth: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(
@@ -557,9 +596,42 @@ fun ThemeAndBackupSheet(
                 style = MaterialTheme.typography.titleLarge
             )
 
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = SurfaceCard,
+                border = BorderStroke(0.5.dp, SoftOutlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Sesuaikan Tema dengan Sampul Lagu",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = "Warna lembut mengikuti sampul lagu yang sedang diputar",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    androidx.compose.material3.Switch(
+                        checked = dynamicArtworkEnabled,
+                        onCheckedChange = onToggleDynamicArtwork,
+                        modifier = Modifier.testTag("dynamic_artwork_theme_switch")
+                    )
+                }
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Palet Aksen Lembut",
+                    text = if (dynamicArtworkEnabled) "Palet Cadangan (Saat Tanpa Sampul)" else "Palet Aksen Lembut",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -657,6 +729,47 @@ fun ThemeAndBackupSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Pengelolaan Pustaka Audio",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenFolderBlacklist()
+                        },
+                        border = BorderStroke(1.dp, SoftOutlineVariant),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("open_folder_blacklist_sheet_button")
+                    ) {
+                        Icon(KyoutifyIcons.FolderOff, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Filter Folder", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenLibraryHealth()
+                        },
+                        border = BorderStroke(1.dp, SoftOutlineVariant),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("open_library_health_sheet_button")
+                    ) {
+                        Icon(KyoutifyIcons.HealthScan, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Cek Duplikat", maxLines = 1)
+                    }
+                }
             }
         }
     }

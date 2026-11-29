@@ -35,6 +35,13 @@ data class AudioMixerState(
     val playbackSpeed: Float = 1.0f,
     val playbackPitch: Float = 1.0f,
     val autoLevelEnabled: Boolean = false,
+    val replayGainEnabled: Boolean = true,
+    val replayGainPreampDb: Float = 0f,
+    val gaplessEnabled: Boolean = true,
+    val skipSilenceEnabled: Boolean = false,
+    val windDownOnSleepTimer: Boolean = true,
+    val autoGenreTimeEqEnabled: Boolean = false,
+    val activeAutoEqReason: String? = null,
     val crossfadeSeconds: Int = 0,
     val autoDeviceProfileEnabled: Boolean = true,
     val activeOutputType: AudioOutputType = AudioOutputType.SPEAKER,
@@ -43,5 +50,7 @@ data class AudioMixerState(
     val ambientFireVolume: Float = 0f,
     val ambientVinylVolume: Float = 0f,
     val accentTheme: KyoutifyAccentTheme = KyoutifyAccentTheme.SAGE,
+    val dynamicArtworkThemeEnabled: Boolean = true,
+    val blacklistedFolders: Set<String> = emptySet(),
     val hardwareEqAvailable: Boolean = true
 )

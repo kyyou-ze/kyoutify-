@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Balance
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -84,6 +83,12 @@ fun AudioMixerScreen(
     onPlaybackSpeedChange: (Float) -> Unit,
     onPlaybackPitchChange: (Float) -> Unit,
     onAutoLevelChange: (Boolean) -> Unit,
+    onReplayGainChange: (Boolean) -> Unit = {},
+    onReplayGainPreampChange: (Float) -> Unit = {},
+    onGaplessChange: (Boolean) -> Unit = {},
+    onSkipSilenceChange: (Boolean) -> Unit = {},
+    onWindDownChange: (Boolean) -> Unit = {},
+    onAutoGenreTimeEqChange: (Boolean) -> Unit = {},
     onCrossfadeChange: (Int) -> Unit,
     onAutoDeviceProfileChange: (Boolean) -> Unit,
     onAmbientRainChange: (Float) -> Unit,
@@ -236,6 +241,117 @@ fun AudioMixerScreen(
                         checked = mixerState.autoLevelEnabled,
                         onCheckedChange = onAutoLevelChange,
                         modifier = Modifier.testTag("auto_level_switch")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Normalisasi ReplayGain", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "Baca tag ReplayGain / R128 per lagu antar album",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = mixerState.replayGainEnabled,
+                        onCheckedChange = onReplayGainChange,
+                        modifier = Modifier.testTag("replay_gain_switch")
+                    )
+                }
+
+                if (mixerState.replayGainEnabled) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Preamp ReplayGain", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            text = "%+.1f dB".format(mixerState.replayGainPreampDb),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = mixerState.replayGainPreampDb,
+                        onValueChange = onReplayGainPreampChange,
+                        valueRange = -6f..6f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("replay_gain_preamp_slider")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Pemutaran Tanpa Jeda (Gapless)", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "Transisi mulus untuk album live atau bersambung",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = mixerState.gaplessEnabled,
+                        onCheckedChange = onGaplessChange,
+                        modifier = Modifier.testTag("gapless_switch")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Lewati Bagian Hening (Skip Silence)", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "Pangkas jeda senyap panjang secara real-time",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = mixerState.skipSilenceEnabled,
+                        onCheckedChange = onSkipSilenceChange,
+                        modifier = Modifier.testTag("skip_silence_switch")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Mode Wind-Down Malam", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "Kecilkan volume & lembutkan treble jelang timer tidur habis",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = mixerState.windDownOnSleepTimer,
+                        onCheckedChange = onWindDownChange,
+                        modifier = Modifier.testTag("wind_down_switch")
                     )
                 }
             }
@@ -395,6 +511,33 @@ fun AudioMixerScreen(
                     )
                 }
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Preset EQ Otomatis (Genre & Waktu)", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = mixerState.activeAutoEqReason
+                                ?: "Sesuaikan karakter suara otomatis sesuai genre & jam",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (mixerState.activeAutoEqReason != null) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                    Switch(
+                        checked = mixerState.autoGenreTimeEqEnabled,
+                        onCheckedChange = onAutoGenreTimeEqChange,
+                        modifier = Modifier.testTag("auto_genre_time_eq_switch")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()

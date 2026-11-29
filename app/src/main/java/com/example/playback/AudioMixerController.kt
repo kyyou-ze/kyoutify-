@@ -13,6 +13,7 @@ import com.example.model.AudioMixerState
 import com.example.model.AudioOutputType
 import com.example.model.EqualizerPreset
 import com.example.ui.theme.KyoutifyAccentTheme
+import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,6 +38,7 @@ class AudioMixerController(
     val state: StateFlow<AudioMixerState> = _state.asStateFlow()
 
     private var onPlaybackParamsChanged: ((Float, Float) -> Unit)? = null
+    private var onSkipSilenceChanged: ((Boolean) -> Unit)? = null
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
     private val deviceCallback = object : AudioDeviceCallback() {
@@ -69,6 +71,11 @@ class AudioMixerController(
         onPlaybackParamsChanged = callback
         val s = _state.value
         callback(s.playbackSpeed, s.playbackPitch)
+    }
+
+    fun setSkipSilenceCallback(callback: (Boolean) -> Unit) {
+        onSkipSilenceChanged = callback
+        callback(_state.value.skipSilenceEnabled)
     }
 
     private fun detectCurrentOutputType(): AudioOutputType {
@@ -149,6 +156,40 @@ class AudioMixerController(
         applyAll(updated)
     }
 
+    fun applyAutoGenreTimeEqIfEnabled(genre: String?) {
+        val current = _state.value
+        if (!current.autoGenreTimeEqEnabled) return
+
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val g = genre?.lowercase().orEmpty()
+        val (preset, reason) = when {
+            hour >= 22 || hour < 5 -> EqualizerPreset.LATE_NIGHT to "Mode Malam (${hour}:00)"
+            g.contains("acoustic") || g.contains("folk") || g.contains("jazz") ||
+                g.contains("indie") || g.contains("classical") ->
+                EqualizerPreset.ACOUSTIC to "Genre ${genre ?: "Akustik"}"
+            g.contains("rock") || g.contains("hip") || g.contains("rap") ||
+                g.contains("electronic") || g.contains("edm") || g.contains("dance") ->
+                EqualizerPreset.WARM_BASS to "Genre ${genre ?: "Beat"}"
+            g.contains("pop") || g.contains("vocal") || g.contains("ballad") ||
+                g.contains("j-pop") || g.contains("anime") || g.contains("r&b") ->
+                EqualizerPreset.VOCAL_CLARITY to "Genre ${genre ?: "Vokal"}"
+            else -> EqualizerPreset.SOFT_NATURAL to "Natural Seimbang"
+        }
+
+        val levels = current.bandLevelsMb.indices.map { idx ->
+            preset.bandOffsetsMb.getOrElse(idx) { 0 }
+                .coerceIn(current.minBandMb, current.maxBandMb)
+        }
+        updateState {
+            it.copy(
+                eqEnabled = true,
+                selectedPreset = preset,
+                bandLevelsMb = levels,
+                activeAutoEqReason = reason
+            )
+        }
+    }
+
     fun setEqEnabled(enabled: Boolean) = updateState { it.copy(eqEnabled = enabled) }
 
     fun selectPreset(preset: EqualizerPreset) {
@@ -165,7 +206,8 @@ class AudioMixerController(
             it.copy(
                 eqEnabled = true,
                 selectedPreset = preset,
-                bandLevelsMb = levels
+                bandLevelsMb = levels,
+                activeAutoEqReason = null
             )
         }
     }
@@ -180,7 +222,8 @@ class AudioMixerController(
             it.copy(
                 eqEnabled = true,
                 selectedPreset = EqualizerPreset.CUSTOM,
-                bandLevelsMb = updated
+                bandLevelsMb = updated,
+                activeAutoEqReason = null
             )
         }
     }
@@ -215,7 +258,45 @@ class AudioMixerController(
 
     fun setAutoLevelEnabled(enabled: Boolean) = updateState { it.copy(autoLevelEnabled = enabled) }
 
-    fun setCrossfadeSeconds(seconds: Int) = updateState { it.copy(crossfadeSeconds = seconds.coerceIn(0, 10)) }
+    fun setReplayGainEnabled(enabled: Boolean) = updateState { it.copy(replayGainEnabled = enabled) }
+
+    fun setReplayGainPreampDb(db: Float) {
+        val snapped = if (kotlin.math.abs(db) < 0.25f) 0f else db.coerceIn(-8f, 8f)
+        updateState { it.copy(replayGainPreampDb = snapped) }
+    }
+
+    fun setGaplessEnabled(enabled: Boolean) = updateState {
+        it.copy(
+            gaplessEnabled = enabled,
+            crossfadeSeconds = if (enabled && it.crossfadeSeconds > 0) 0 else it.crossfadeSeconds
+        )
+    }
+
+    fun setSkipSilenceEnabled(enabled: Boolean) = updateState {
+        it.copy(skipSilenceEnabled = enabled)
+    }
+
+    fun setWindDownOnSleepTimer(enabled: Boolean) = updateState {
+        it.copy(windDownOnSleepTimer = enabled)
+    }
+
+    fun setAutoGenreTimeEqEnabled(enabled: Boolean) {
+        updateState {
+            it.copy(
+                autoGenreTimeEqEnabled = enabled,
+                activeAutoEqReason = if (!enabled) null else it.activeAutoEqReason
+            )
+        }
+        if (enabled) applyAutoGenreTimeEqIfEnabled(null)
+    }
+
+    fun setCrossfadeSeconds(seconds: Int) = updateState {
+        val sec = seconds.coerceIn(0, 10)
+        it.copy(
+            crossfadeSeconds = sec,
+            gaplessEnabled = if (sec > 0) false else it.gaplessEnabled
+        )
+    }
 
     fun setAutoDeviceProfileEnabled(enabled: Boolean) = updateState { it.copy(autoDeviceProfileEnabled = enabled) }
 
@@ -225,6 +306,24 @@ class AudioMixerController(
     fun setAmbientVinylVolume(vol: Float) = updateState { it.copy(ambientVinylVolume = vol.coerceIn(0f, 1f)) }
 
     fun setAccentTheme(theme: KyoutifyAccentTheme) = updateState { it.copy(accentTheme = theme) }
+
+    fun setDynamicArtworkThemeEnabled(enabled: Boolean) = updateState {
+        it.copy(dynamicArtworkThemeEnabled = enabled)
+    }
+
+    fun toggleFolderBlacklisted(folderName: String) = updateState { current ->
+        val updated = current.blacklistedFolders.toMutableSet()
+        if (!updated.add(folderName)) {
+            updated.remove(folderName)
+        }
+        current.copy(blacklistedFolders = updated)
+    }
+
+    fun setFolderBlacklisted(folderName: String, blacklisted: Boolean) = updateState { current ->
+        val updated = current.blacklistedFolders.toMutableSet()
+        if (blacklisted) updated.add(folderName) else updated.remove(folderName)
+        current.copy(blacklistedFolders = updated)
+    }
 
     fun resetAll() {
         val current = _state.value
@@ -238,6 +337,8 @@ class AudioMixerController(
             activeOutputType = current.activeOutputType,
             autoDeviceProfileEnabled = current.autoDeviceProfileEnabled,
             accentTheme = current.accentTheme,
+            dynamicArtworkThemeEnabled = current.dynamicArtworkThemeEnabled,
+            blacklistedFolders = current.blacklistedFolders,
             hardwareEqAvailable = true
         )
         _state.value = resetState
@@ -272,7 +373,9 @@ class AudioMixerController(
             preampDb = state.preampDb,
             bassBoostStrength = state.bassBoostStrength,
             virtualizerStrength = state.virtualizerStrength,
-            autoLevelEnabled = state.autoLevelEnabled
+            autoLevelEnabled = state.autoLevelEnabled,
+            replayGainEnabled = state.replayGainEnabled,
+            replayGainPreampDb = state.replayGainPreampDb
         )
         ambientEngine.updateVolumes(
             rain = state.ambientRainVolume,
@@ -281,6 +384,7 @@ class AudioMixerController(
             vinyl = state.ambientVinylVolume
         )
         onPlaybackParamsChanged?.invoke(state.playbackSpeed, state.playbackPitch)
+        onSkipSilenceChanged?.invoke(state.skipSilenceEnabled)
     }
 
     fun release() {

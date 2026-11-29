@@ -65,16 +65,22 @@ interface KyoutifyDao {
     suspend fun removeFavorite(trackId: Long)
 
     @Query("SELECT * FROM track_lyrics")
+    fun observeAllLyrics(): Flow<List<TrackLyricsEntity>>
+
+    @Query("SELECT * FROM track_lyrics")
     suspend fun getAllLyricsSnapshot(): List<TrackLyricsEntity>
 
     @Query("SELECT * FROM track_lyrics WHERE trackId = :trackId LIMIT 1")
     suspend fun getLyricsSync(trackId: Long): TrackLyricsEntity?
 
-    @Query("SELECT trackId FROM track_lyrics")
+    @Query("SELECT trackId FROM track_lyrics WHERE rawLrc != ''")
     fun observeTrackIdsWithLyrics(): Flow<List<Long>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveLyrics(entity: TrackLyricsEntity)
+
+    @Query("UPDATE track_lyrics SET syncOffsetMs = :offsetMs WHERE trackId = :trackId")
+    suspend fun updateLyricsOffset(trackId: Long, offsetMs: Long)
 
     @Query("DELETE FROM track_lyrics WHERE trackId = :trackId")
     suspend fun deleteLyrics(trackId: Long)
@@ -84,6 +90,9 @@ interface KyoutifyDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertImportedTrack(track: ImportedTrackEntity)
+
+    @Query("DELETE FROM imported_tracks WHERE id = :trackId")
+    suspend fun deleteImportedTrack(trackId: Long)
 
     // Metadata overrides (Tag Editor)
     @Query("SELECT * FROM track_metadata_overrides")
@@ -108,10 +117,53 @@ interface KyoutifyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPlayStats(stats: TrackPlayStatsEntity)
 
+    // Monthly listening stats
+    @Query("SELECT * FROM monthly_play_stats")
+    fun observeMonthlyPlayStats(): Flow<List<MonthlyPlayStatsEntity>>
+
+    @Query("SELECT * FROM monthly_play_stats WHERE yearMonth = :yearMonth AND trackId = :trackId LIMIT 1")
+    suspend fun getMonthlyStatsForTrack(yearMonth: String, trackId: Long): MonthlyPlayStatsEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMonthlyStats(stats: MonthlyPlayStatsEntity)
+
     // Device audio profiles
     @Query("SELECT * FROM device_audio_profiles WHERE outputType = :outputType LIMIT 1")
     suspend fun getDeviceProfile(outputType: String): DeviceAudioProfileEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveDeviceProfile(profile: DeviceAudioProfileEntity)
+
+    // Long audio bookmarks
+    @Query("SELECT * FROM track_bookmarks")
+    fun observeAllBookmarks(): Flow<List<TrackBookmarkEntity>>
+
+    @Query("SELECT * FROM track_bookmarks WHERE trackId = :trackId LIMIT 1")
+    suspend fun getBookmarkForTrack(trackId: Long): TrackBookmarkEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBookmark(bookmark: TrackBookmarkEntity)
+
+    @Query("DELETE FROM track_bookmarks WHERE trackId = :trackId")
+    suspend fun deleteBookmark(trackId: Long)
+
+    // Mood tags
+    @Query("SELECT * FROM track_mood_tags ORDER BY addedAt ASC")
+    fun observeAllMoodTags(): Flow<List<TrackMoodTagEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addMoodTag(tag: TrackMoodTagEntity)
+
+    @Query("DELETE FROM track_mood_tags WHERE trackId = :trackId AND moodTag = :moodTag")
+    suspend fun removeMoodTag(trackId: Long, moodTag: String)
+
+    // Audio technical specs & ReplayGain cache
+    @Query("SELECT * FROM track_audio_info")
+    fun observeAllAudioInfo(): Flow<List<TrackAudioInfoEntity>>
+
+    @Query("SELECT * FROM track_audio_info WHERE trackId = :trackId LIMIT 1")
+    suspend fun getAudioInfoForTrack(trackId: Long): TrackAudioInfoEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAudioInfo(info: TrackAudioInfoEntity)
 }

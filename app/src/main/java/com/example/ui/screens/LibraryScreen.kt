@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
@@ -38,6 +39,8 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -51,6 +54,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +76,7 @@ import com.example.ui.LibraryFilter
 import com.example.ui.LibraryGroupItem
 import com.example.ui.LibraryGroupMode
 import com.example.ui.components.KyoutifyAlbumArt
+import com.example.ui.components.KyoutifyIcons
 import com.example.ui.components.TrackListRow
 import com.example.ui.theme.SoftOutlineVariant
 import com.example.ui.theme.SurfaceCard
@@ -85,19 +93,27 @@ fun LibraryScreen(
     hasAudioPermission: Boolean,
     searchQuery: String,
     selectedFilter: LibraryFilter,
+    allMoodTags: List<String> = emptyList(),
+    selectedMoodFilter: String? = null,
     groupMode: LibraryGroupMode,
     selectedGroupKey: String?,
     libraryGroups: List<LibraryGroupItem>,
     favoriteIds: Set<Long>,
     trackIdsWithLyrics: Set<Long>,
+    lyricMatchedTrackIds: Set<Long> = emptySet(),
     onSearchQueryChange: (String) -> Unit,
     onSelectFilter: (LibraryFilter) -> Unit,
+    onSelectMoodFilter: (String?) -> Unit = {},
     onSelectGroupMode: (LibraryGroupMode) -> Unit,
     onSelectGroupKey: (String?) -> Unit,
     onRequestAudioPermission: () -> Unit,
     onImportAudioFiles: () -> Unit,
     onRefreshScan: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenCarMode: () -> Unit = {},
+    onOpenPomodoro: () -> Unit = {},
+    onOpenFolderBlacklist: () -> Unit = {},
+    onOpenLibraryHealth: () -> Unit = {},
     onShufflePlay: () -> Unit,
     onTrackClick: (Track) -> Unit,
     onToggleFavorite: (Long) -> Unit,
@@ -105,10 +121,13 @@ fun LibraryScreen(
     onAddToPlaylist: (Track) -> Unit,
     onEditLyrics: (Track) -> Unit,
     onEditMetadata: (Track) -> Unit,
+    onEditMoodTags: (Track) -> Unit = {},
+    onAutoFetchMetadata: (Track) -> Unit = {},
     bottomContentPadding: Dp,
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
+    var toolsMenuExpanded by remember { mutableStateOf(false) }
 
     BackHandler(enabled = groupMode != LibraryGroupMode.SONGS && selectedGroupKey != null) {
         onSelectGroupKey(null)
@@ -144,42 +163,58 @@ fun LibraryScreen(
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                 IconButton(
-                    onClick = onOpenSettings,
+                    onClick = onOpenPomodoro,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("open_theme_backup_button")
+                        .size(42.dp)
+                        .testTag("library_pomodoro_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Palette,
-                        contentDescription = "Tema dan cadangan data",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        imageVector = KyoutifyIcons.TimerFocus,
+                        contentDescription = "Mode Fokus Pomodoro",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onOpenCarMode,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .testTag("library_car_mode_button")
+                ) {
+                    Icon(
+                        imageVector = KyoutifyIcons.DirectionsCar,
+                        contentDescription = "Mode Berkendara",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp)
                     )
                 }
 
                 IconButton(
                     onClick = onImportAudioFiles,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .size(42.dp)
                         .testTag("import_audio_button")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AudioFile,
                         contentDescription = "Tambah file audio dari penyimpanan",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp)
                     )
                 }
 
                 IconButton(
                     onClick = onRefreshScan,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .size(42.dp)
                         .testTag("refresh_library_button")
                 ) {
                     if (isScanning) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -187,7 +222,54 @@ fun LibraryScreen(
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "Pindai ulang lagu",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+
+                Box {
+                    IconButton(
+                        onClick = { toolsMenuExpanded = true },
+                        modifier = Modifier
+                            .size(42.dp)
+                            .testTag("library_tools_menu_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Alat & pengaturan pustaka",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = toolsMenuExpanded,
+                        onDismissRequest = { toolsMenuExpanded = false },
+                        containerColor = SurfaceElevated
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Tema & Cadangan") },
+                            leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null) },
+                            onClick = {
+                                toolsMenuExpanded = false
+                                onOpenSettings()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Pengecualian Folder") },
+                            leadingIcon = { Icon(KyoutifyIcons.FolderOff, contentDescription = null) },
+                            onClick = {
+                                toolsMenuExpanded = false
+                                onOpenFolderBlacklist()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Cek Duplikat & File Rusak") },
+                            leadingIcon = { Icon(KyoutifyIcons.HealthScan, contentDescription = null) },
+                            onClick = {
+                                toolsMenuExpanded = false
+                                onOpenLibraryHealth()
+                            }
                         )
                     }
                 }
@@ -196,13 +278,13 @@ fun LibraryScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Fast Search Bar
+        // Fast Fuzzy + Lyric Search Bar
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchQueryChange,
             placeholder = {
                 Text(
-                    text = "Cari lagu, artis, album, atau folder…",
+                    text = "Cari judul, artis, lirik, atau folder…",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextMuted
                 )
@@ -305,6 +387,37 @@ fun LibraryScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Acak", style = MaterialTheme.typography.labelLarge)
                         }
+                    }
+                }
+            }
+
+            if (allMoodTags.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    item {
+                        Icon(
+                            imageVector = KyoutifyIcons.TagMood,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    items(allMoodTags) { mood ->
+                        val selected = selectedMoodFilter == mood
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectMoodFilter(mood) },
+                            label = { Text(mood, style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer
+                            ),
+                            modifier = Modifier.testTag("mood_chip_$mood")
+                        )
                     }
                 }
             }
@@ -436,12 +549,15 @@ fun LibraryScreen(
                         isPlaying = isPlaying,
                         isFavorite = track.id in favoriteIds,
                         hasLyrics = track.id in trackIdsWithLyrics,
+                        matchedViaLyric = track.id in lyricMatchedTrackIds,
                         onClick = { onTrackClick(track) },
                         onToggleFavorite = { onToggleFavorite(track.id) },
                         onPlayNext = { onPlayNext(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
                         onEditLyrics = { onEditLyrics(track) },
-                        onEditMetadata = { onEditMetadata(track) }
+                        onEditMetadata = { onEditMetadata(track) },
+                        onEditMoodTags = { onEditMoodTags(track) },
+                        onAutoFetchMetadata = { onAutoFetchMetadata(track) }
                     )
                 }
             }
