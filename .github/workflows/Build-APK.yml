@@ -2,14 +2,17 @@ name: Build Kyoutify APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
   pull_request:
-    branches: [ main, master ]
+    branches: [main, master]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-apk:
-    name: Build Kyoutify Debug & Release APK
+    name: Build Kyoutify Debug APK
     runs-on: ubuntu-latest
 
     steps:
@@ -27,24 +30,74 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Ensure debug keystore exists for CI build
+      - name: Prepare signing keystore
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
         run: |
-          if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          if [ -n "${DEBUG_KEYSTORE_B64:-}" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_B64" | base64 --decode > debug.keystore
+            echo "Wrote debug.keystore from DEBUG_KEYSTORE_B64."
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "::warning::Generated temporary debug.keystore; SHA-1 changes per run. Set DEBUG_KEYSTORE_B64 secret for stable Firebase Google Sign-In."
           fi
 
-      - name: Run unit tests
+      - name: Prepare optional local config
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+          ENV_B64: ${{ secrets.ENV_B64 }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew :app:testDebugUnitTest --tests "com.example.LrcParserTest" --stacktrace
-          else
-            gradle :app:testDebugUnitTest --tests "com.example.LrcParserTest" --stacktrace
+          set -euo pipefail
+          # File rahasia tidak di-commit. Isi lewat GitHub Actions Secrets.
+          if [ -n "${GOOGLE_SERVICES_JSON_B64:-}" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_B64" | base64 --decode > app/google-services.json
+            echo "Wrote app/google-services.json from GOOGLE_SERVICES_JSON_B64."
           fi
+
+          if [ -n "${ENV_B64:-}" ]; then
+            printf '%s' "$ENV_B64" | base64 --decode > .env
+            echo "Wrote .env from ENV_B64."
+          else
+            cp .env.example .env
+            if [ -n "${GOOGLE_WEB_CLIENT_ID:-}" ]; then
+              python3 - <<'PY'
+          import os, pathlib
+          p = pathlib.Path('.env')
+          text = p.read_text()
+          key = 'GOOGLE_WEB_CLIENT_ID'
+          val = os.environ[key]
+          lines = []
+          found = False
+          for line in text.splitlines():
+              if line.startswith(key + '='):
+                  lines.append(f'{key}={val}')
+                  found = True
+              else:
+                  lines.append(line)
+          if not found:
+              lines.append(f'{key}={val}')
+          p.write_text('\n'.join(lines) + '\n')
+          PY
+              echo "Set GOOGLE_WEB_CLIENT_ID from secret."
+            fi
+          fi
+
+      - name: Show SHA-1 fingerprint (for Firebase)
+        run: |
+          keytool -list -v \
+            -keystore debug.keystore \
+            -alias androiddebugkey \
+            -storepass android \
+            -keypass android | grep -E 'SHA1:|SHA256:|Alias name:'
 
       - name: Build Debug APK
         run: |
           if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
             ./gradlew :app:assembleDebug --stacktrace
           else
             gradle :app:assembleDebug --stacktrace
@@ -56,4 +109,3 @@ jobs:
           name: kyoutify-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          

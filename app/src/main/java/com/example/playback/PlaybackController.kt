@@ -166,7 +166,9 @@ class PlaybackController(
     ) {
         scope.launch {
             val target = tracks[startIndex]
-            val startPos = if (target.isLongFormAudio || target.bookmarkPositionMs > 5_000L) {
+            val startPos = if (!target.isOnline &&
+                (target.isLongFormAudio || target.bookmarkPositionMs > 5_000L)
+            ) {
                 repository.getBookmarkPosition(target.id)?.takeIf {
                     it > 5_000L && (target.durationMs <= 0L || it < target.durationMs - 8_000L)
                 } ?: 0L
@@ -189,6 +191,12 @@ class PlaybackController(
         val track = _uiState.value.currentTrack ?: return
         if (track.id != lastRecordedTrackId) {
             lastRecordedTrackId = track.id
+            if (track.isOnline) {
+                // Lagu online tidak mencatat statistik/bookmark ke database lokal.
+                mixerController.dspProcessor.setActiveTrackReplayGainDb(null)
+                mixerController.applyAutoGenreTimeEqIfEnabled(track.genre)
+                return
+            }
             scope.launch {
                 repository.recordTrackPlayed(track.id)
                 val info = repository.inspectTrackAudioSpecsIfNeeded(track)
@@ -270,11 +278,14 @@ class PlaybackController(
     fun restartFromBeginning() {
         val track = _uiState.value.currentTrack ?: return
         seekTo(0L)
-        scope.launch { repository.clearBookmark(track.id) }
+        if (!track.isOnline) {
+            scope.launch { repository.clearBookmark(track.id) }
+        }
     }
 
     fun toggleManualBookmark() {
         val track = _uiState.value.currentTrack ?: return
+        if (track.isOnline) return
         val pos = _uiState.value.positionMs
         val dur = _uiState.value.durationMs
         scope.launch {
@@ -508,7 +519,7 @@ class PlaybackController(
     private fun saveBookmarkSnapshotIfNeeded() {
         val controller = mediaController ?: return
         val track = _uiState.value.currentTrack ?: return
-        if (!track.isLongFormAudio) return
+        if (track.isOnline || !track.isLongFormAudio) return
         val pos = controller.currentPosition
         val dur = controller.duration.takeIf { it > 0L } ?: track.durationMs
         scope.launch {
@@ -564,13 +575,15 @@ class PlaybackController(
                         if (statsAccMs >= 5000L) {
                             val delta = statsAccMs
                             statsAccMs = 0L
-                            if (currentTrack != null) {
+                            if (currentTrack != null && !currentTrack.isOnline) {
                                 launch { repository.addListeningDuration(currentTrack.id, delta) }
                             }
                         }
                         if (bookmarkAccMs >= 5000L) {
                             bookmarkAccMs = 0L
-                            if (currentTrack != null && currentTrack.isLongFormAudio) {
+                            if (currentTrack != null && !currentTrack.isOnline &&
+                                currentTrack.isLongFormAudio
+                            ) {
                                 launch { repository.saveBookmark(currentTrack.id, pos, dur) }
                             }
                         }

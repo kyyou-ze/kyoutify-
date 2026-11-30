@@ -204,6 +204,23 @@ object KyoutifyIcons {
         }
     }
 
+    val Home: ImageVector by lazy {
+        simpleIcon("Home") {
+            moveTo(12f, 3f)
+            lineTo(2f, 11f)
+            horizontalLineTo(4f)
+            verticalLineTo(21f)
+            horizontalLineTo(9f)
+            verticalLineTo(15f)
+            horizontalLineTo(15f)
+            verticalLineTo(21f)
+            horizontalLineTo(20f)
+            verticalLineTo(11f)
+            horizontalLineTo(22f)
+            close()
+        }
+    }
+
     val CloudFetch: ImageVector by lazy {
         simpleIcon("CloudFetch") {
             moveTo(19.35f, 10.04f)

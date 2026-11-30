@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -68,6 +69,8 @@ import com.example.model.Track
 import com.example.ui.components.AddToPlaylistBottomSheet
 import com.example.ui.components.CarModeScreen
 import com.example.ui.components.FolderBlacklistSheet
+import com.example.ui.components.GoogleAccountDialog
+import com.example.ui.components.KyoutifyIcons
 import com.example.ui.components.KyoutifySplashOverlay
 import com.example.ui.components.LibraryHealthSheet
 import com.example.ui.components.LyricsEditorDialog
@@ -79,8 +82,11 @@ import com.example.ui.components.PomodoroFocusSheet
 import com.example.ui.components.ThemeAndBackupSheet
 import com.example.ui.components.TrackTagEditorDialog
 import com.example.ui.navigation.KyoutifyRoute
+import com.example.data.repository.OnlineSort
 import com.example.ui.screens.AudioMixerScreen
+import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.OnlineMusicScreen
 import com.example.ui.screens.PlaylistDetailScreen
 import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.theme.BgDeep
@@ -122,6 +128,14 @@ fun KyoutifyApp(
     val libraryHealthReport by viewModel.libraryHealthReport.collectAsStateWithLifecycle()
     val isScanningHealth by viewModel.isScanningHealth.collectAsStateWithLifecycle()
     val isFetchingRemote by viewModel.isFetchingRemote.collectAsStateWithLifecycle()
+    val onlineTracks by viewModel.onlineTracks.collectAsStateWithLifecycle()
+    val onlineTotal by viewModel.onlineTotal.collectAsStateWithLifecycle()
+    val onlineHasMore by viewModel.onlineHasMore.collectAsStateWithLifecycle()
+    val onlineQuery by viewModel.onlineSearchQuery.collectAsStateWithLifecycle()
+    val onlineSort by viewModel.onlineSort.collectAsStateWithLifecycle()
+    val isLoadingOnline by viewModel.isLoadingOnline.collectAsStateWithLifecycle()
+    val onlineError by viewModel.onlineError.collectAsStateWithLifecycle()
+    val googleAccount by viewModel.googleAccount.collectAsStateWithLifecycle()
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -259,6 +273,8 @@ fun KyoutifyApp(
     var showFolderBlacklistSheet by remember { mutableStateOf(false) }
     var showLibraryHealthSheet by remember { mutableStateOf(false) }
     var showPomodoroSheet by remember { mutableStateOf(false) }
+    var showAccountDialog by remember { mutableStateOf(false) }
+    var isSigningIn by remember { mutableStateOf(false) }
 
     val triggerAutoFetch: (Track, Boolean, Boolean) -> Unit = { targetTrack, forceLyrics, forceArtwork ->
         viewModel.autoFetchLyricsAndArtwork(
@@ -276,6 +292,28 @@ fun KyoutifyApp(
                 }
                 snackbarHostState.showSnackbar(message)
             }
+        }
+    }
+
+    val playOnline: (com.example.model.OnlineTrack, Boolean) -> Unit = { target, playWholeItem ->
+        val handler: (Boolean) -> Unit = { ok ->
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    if (ok) "Memutar \"${target.title}\" dari Internet Archive"
+                    else "File audio tidak ditemukan untuk lagu ini"
+                )
+            }
+        }
+        if (playWholeItem) {
+            viewModel.playOnlineCollection(target, handler)
+        } else {
+            viewModel.playOnlineTrack(target, handler)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (viewModel.onlineTracks.value.isEmpty() && viewModel.onlineError.value == null) {
+            viewModel.loadOnlineMusic()
         }
     }
 
@@ -308,6 +346,8 @@ fun KyoutifyApp(
         }
     }
 
+    val isHomeTab = currentDestination?.hasRoute<KyoutifyRoute.Home>() == true
+    val isExploreTab = currentDestination?.hasRoute<KyoutifyRoute.Explore>() == true
     val isLibraryTab = currentDestination?.hasRoute<KyoutifyRoute.Library>() == true
     val isPlaylistsTab = currentDestination?.hasRoute<KyoutifyRoute.Playlists>() == true ||
         currentDestination?.hasRoute<KyoutifyRoute.PlaylistDetail>() == true
@@ -342,6 +382,22 @@ fun KyoutifyApp(
                 ) {
                     Spacer(modifier = Modifier.weight(1f))
                     NavigationRailItem(
+                        selected = isHomeTab,
+                        onClick = { navigateToTopTab(KyoutifyRoute.Home) },
+                        icon = {
+                            Icon(
+                                imageVector = KyoutifyIcons.Home,
+                                contentDescription = "Beranda"
+                            )
+                        },
+                        label = { Text("Beranda") },
+                        colors = NavigationRailItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                        ),
+                        modifier = Modifier.testTag("nav_home")
+                    )
+                    NavigationRailItem(
                         selected = isLibraryTab,
                         onClick = { navigateToTopTab(KyoutifyRoute.Library) },
                         icon = {
@@ -374,6 +430,22 @@ fun KyoutifyApp(
                         modifier = Modifier.testTag("nav_playlists")
                     )
                     NavigationRailItem(
+                        selected = isExploreTab,
+                        onClick = { navigateToTopTab(KyoutifyRoute.Explore) },
+                        icon = {
+                            Icon(
+                                imageVector = KyoutifyIcons.CloudFetch,
+                                contentDescription = "Jelajahi"
+                            )
+                        },
+                        label = { Text("Jelajahi") },
+                        colors = NavigationRailItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                        ),
+                        modifier = Modifier.testTag("nav_explore")
+                    )
+                    NavigationRailItem(
                         selected = isMixerTab,
                         onClick = { navigateToTopTab(KyoutifyRoute.Mixer) },
                         icon = {
@@ -404,6 +476,23 @@ fun KyoutifyApp(
                             tonalElevation = 0.dp,
                             windowInsets = WindowInsets.navigationBars
                         ) {
+                            NavigationBarItem(
+                                selected = isHomeTab,
+                                onClick = { navigateToTopTab(KyoutifyRoute.Home) },
+                                icon = {
+                                    Icon(
+                                        imageVector = KyoutifyIcons.Home,
+                                        contentDescription = "Beranda"
+                                    )
+                                },
+                                label = { Text("Beranda") },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                ),
+                                modifier = Modifier.testTag("nav_home")
+                            )
                             NavigationBarItem(
                                 selected = isLibraryTab,
                                 onClick = { navigateToTopTab(KyoutifyRoute.Library) },
@@ -439,6 +528,23 @@ fun KyoutifyApp(
                                 modifier = Modifier.testTag("nav_playlists")
                             )
                             NavigationBarItem(
+                                selected = isExploreTab,
+                                onClick = { navigateToTopTab(KyoutifyRoute.Explore) },
+                                icon = {
+                                    Icon(
+                                        imageVector = KyoutifyIcons.CloudFetch,
+                                        contentDescription = "Jelajahi"
+                                    )
+                                },
+                                label = { Text("Jelajahi") },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                ),
+                                modifier = Modifier.testTag("nav_explore")
+                            )
+                            NavigationBarItem(
                                 selected = isMixerTab,
                                 onClick = { navigateToTopTab(KyoutifyRoute.Mixer) },
                                 icon = {
@@ -466,9 +572,58 @@ fun KyoutifyApp(
                 ) {
                     NavHost(
                         navController = navController,
-                        startDestination = KyoutifyRoute.Library,
+                        startDestination = KyoutifyRoute.Home,
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        composable<KyoutifyRoute.Home> {
+                            HomeScreen(
+                                allTracks = allTracks,
+                                playlists = playlists,
+                                recentlyPlayed = listeningStats.recentlyPlayedTracks,
+                                mostPlayed = listeningStats.mostPlayedTracks,
+                                favoriteIds = favoriteIds,
+                                onlineTracks = onlineTracks,
+                                isLoadingOnline = isLoadingOnline,
+                                onlineError = onlineError,
+                                account = googleAccount,
+                                currentTrackId = playbackState.currentTrack?.id,
+                                isPlaying = playbackState.isPlaying,
+                                onPlayTrack = { track -> viewModel.playTrack(track, listOf(track)) },
+                                onPlayTrackList = viewModel::shuffleAndPlay,
+                                onPlayOnline = { target -> playOnline(target, false) },
+                                onOpenPlaylist = { id -> navController.navigate(KyoutifyRoute.PlaylistDetail(id)) },
+                                onOpenLibrary = { navigateToTopTab(KyoutifyRoute.Library) },
+                                onOpenPlaylists = { navigateToTopTab(KyoutifyRoute.Playlists) },
+                                onOpenMixer = { navigateToTopTab(KyoutifyRoute.Mixer) },
+                                onOpenExplore = { navigateToTopTab(KyoutifyRoute.Explore) },
+                                onReloadOnline = { viewModel.loadOnlineMusic() },
+                                onAccountClick = { showAccountDialog = true },
+                                bottomContentPadding = bottomOverlayPadding
+                            )
+                        }
+
+                        composable<KyoutifyRoute.Explore> {
+                            OnlineMusicScreen(
+                                tracks = onlineTracks,
+                                total = onlineTotal,
+                                query = onlineQuery,
+                                sort = onlineSort,
+                                isLoading = isLoadingOnline,
+                                error = onlineError,
+                                hasMore = onlineHasMore,
+                                onQueryChange = viewModel::updateOnlineSearchQuery,
+                                onSearch = { viewModel.loadOnlineMusic(onlineQuery) },
+                                onSearchTerm = { term -> viewModel.loadOnlineMusic(term) },
+                                onSelectSort = { option: OnlineSort ->
+                                    viewModel.loadOnlineMusic(onlineQuery, option)
+                                },
+                                onLoadMore = viewModel::loadMoreOnlineMusic,
+                                onPlay = { target -> playOnline(target, false) },
+                                onPlayCollection = { target -> playOnline(target, true) },
+                                bottomContentPadding = bottomOverlayPadding
+                            )
+                        }
+
                         composable<KyoutifyRoute.Library> {
                             LibraryScreen(
                                 tracks = filteredTracks,
@@ -899,6 +1054,37 @@ fun KyoutifyApp(
             onTogglePause = viewModel::togglePomodoroPause,
             onStop = viewModel::stopPomodoro,
             onDismiss = { showPomodoroSheet = false }
+        )
+    }
+
+    if (showAccountDialog) {
+        GoogleAccountDialog(
+            account = googleAccount,
+            isConfigured = viewModel.isGoogleSignInConfigured,
+            setupMessage = viewModel.googleSetupMessage,
+            isBusy = isSigningIn,
+            onSignIn = {
+                val activity = context as? Activity
+                if (activity == null) {
+                    showAccountDialog = false
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Login Google memerlukan Activity")
+                    }
+                } else {
+                    isSigningIn = true
+                    viewModel.signInWithGoogle(activity) { message ->
+                        isSigningIn = false
+                        showAccountDialog = false
+                        scope.launch { snackbarHostState.showSnackbar(message) }
+                    }
+                }
+            },
+            onSignOut = {
+                viewModel.signOutGoogle()
+                showAccountDialog = false
+                scope.launch { snackbarHostState.showSnackbar("Berhasil keluar dari akun Google") }
+            },
+            onDismiss = { showAccountDialog = false }
         )
     }
 }

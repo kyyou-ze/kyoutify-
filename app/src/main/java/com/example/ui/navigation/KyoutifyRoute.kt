@@ -5,6 +5,12 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface KyoutifyRoute {
     @Serializable
+    data object Home : KyoutifyRoute
+
+    @Serializable
+    data object Explore : KyoutifyRoute
+
+    @Serializable
     data object Library : KyoutifyRoute
 
     @Serializable

@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import com.example.auth.GoogleSignInManager
 import com.example.data.local.KyoutifyDatabase
 import com.example.data.local.MixerPreferencesDataStore
 import com.example.data.repository.MusicLibraryRepository
@@ -15,6 +16,7 @@ class AppContainer(application: Application) {
         AudioMixerController(application, mixerPreferences, database.kyoutifyDao())
     }
     val musicRepository by lazy { MusicLibraryRepository(application, database.kyoutifyDao()) }
+    val googleSignInManager by lazy { GoogleSignInManager(application) }
     val playbackController by lazy {
         PlaybackController(application, musicRepository, audioMixerController)
     }

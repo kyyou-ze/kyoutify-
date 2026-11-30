@@ -1,18 +1,23 @@
 package com.example.ui
 
+import android.app.Activity
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.auth.GoogleAccount
 import com.example.data.repository.AutoFetchOutcome
 import com.example.data.repository.LibraryHealthReport
 import com.example.data.repository.LibrarySearchAndM3u
 import com.example.data.repository.ListeningStatsSummary
 import com.example.data.repository.MonthlyRecapSummary
+import com.example.data.repository.OnlineMusicRepository
+import com.example.data.repository.OnlineSort
 import com.example.model.AudioMixerState
 import com.example.model.EqualizerPreset
 import com.example.model.LyricsData
+import com.example.model.OnlineTrack
 import com.example.model.PlaylistDetail
 import com.example.model.PlaylistSummary
 import com.example.model.Track
@@ -60,6 +65,8 @@ class KyoutifyViewModel(
     private val repository = container.musicRepository
     private val playback = container.playbackController
     private val mixer = container.audioMixerController
+    private val onlineRepository = OnlineMusicRepository
+    private val googleAuth = container.googleSignInManager
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -86,6 +93,34 @@ class KyoutifyViewModel(
 
     private val _isFetchingRemote = MutableStateFlow(false)
     val isFetchingRemote: StateFlow<Boolean> = _isFetchingRemote.asStateFlow()
+
+    // Katalog lagu online (Internet Archive) — bebas API key & tanpa kuota harian.
+    private val _onlineTracks = MutableStateFlow<List<OnlineTrack>>(emptyList())
+    val onlineTracks: StateFlow<List<OnlineTrack>> = _onlineTracks.asStateFlow()
+
+    private val _onlineTotal = MutableStateFlow(0)
+    val onlineTotal: StateFlow<Int> = _onlineTotal.asStateFlow()
+
+    private val _onlineHasMore = MutableStateFlow(false)
+    val onlineHasMore: StateFlow<Boolean> = _onlineHasMore.asStateFlow()
+
+    private val _onlinePage = MutableStateFlow(1)
+
+    private val _onlineSearchQuery = MutableStateFlow("")
+    val onlineSearchQuery: StateFlow<String> = _onlineSearchQuery.asStateFlow()
+
+    private val _onlineSort = MutableStateFlow(OnlineSort.POPULAR)
+    val onlineSort: StateFlow<OnlineSort> = _onlineSort.asStateFlow()
+
+    private val _isLoadingOnline = MutableStateFlow(false)
+    val isLoadingOnline: StateFlow<Boolean> = _isLoadingOnline.asStateFlow()
+
+    private val _onlineError = MutableStateFlow<String?>(null)
+    val onlineError: StateFlow<String?> = _onlineError.asStateFlow()
+
+    val googleAccount: StateFlow<GoogleAccount?> = googleAuth.account
+    val isGoogleSignInConfigured: Boolean get() = googleAuth.isConfigured
+    val googleSetupMessage: String get() = googleAuth.setupMessage
 
     val playbackState: StateFlow<PlaybackUiState> = playback.uiState
     val mixerState: StateFlow<AudioMixerState> = mixer.state
@@ -453,6 +488,97 @@ class KyoutifyViewModel(
             _lyricsRefreshTrigger.value += 1
             onComplete(outcome)
         }
+    }
+
+    // Online catalog (Internet Archive)
+    fun updateOnlineSearchQuery(query: String) {
+        _onlineSearchQuery.value = query
+    }
+
+    fun loadOnlineMusic(
+        query: String? = null,
+        sort: OnlineSort = _onlineSort.value
+    ) {
+        if (_isLoadingOnline.value) return
+        val term = query ?: _onlineSearchQuery.value
+        _onlineSearchQuery.value = term
+        _onlineSort.value = sort
+        viewModelScope.launch {
+            fetchOnlinePage(term, page = 1, sort = sort, append = false)
+        }
+    }
+
+    fun loadMoreOnlineMusic() {
+        if (_isLoadingOnline.value || !_onlineHasMore.value) return
+        val nextPage = _onlinePage.value + 1
+        viewModelScope.launch {
+            fetchOnlinePage(_onlineSearchQuery.value, nextPage, _onlineSort.value, append = true)
+        }
+    }
+
+    private suspend fun fetchOnlinePage(
+        term: String,
+        page: Int,
+        sort: OnlineSort,
+        append: Boolean
+    ) {
+        _isLoadingOnline.value = true
+        _onlineError.value = null
+        val result = runCatching { onlineRepository.browse(term, page, sort) }
+        result.onSuccess { response ->
+            val merged = if (append) _onlineTracks.value + response.items else response.items
+            _onlineTracks.value = merged.distinctBy { it.identifier + it.title }
+            _onlineTotal.value = response.total
+            _onlinePage.value = page
+            _onlineHasMore.value = response.items.isNotEmpty() && merged.size < response.total
+        }.onFailure { error ->
+            _onlineError.value = error.message ?: "Gagal memuat lagu online"
+        }
+        _isLoadingOnline.value = false
+    }
+
+    fun playOnlineTrack(track: OnlineTrack, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val resolved = runCatching { onlineRepository.resolveSingle(track) }.getOrNull()
+            if (resolved?.isPlayable != true) {
+                onResult(false)
+                return@launch
+            }
+            playback.playTracks(listOf(resolved.toTrack()), 0)
+            onResult(true)
+        }
+    }
+
+    fun playOnlineCollection(track: OnlineTrack, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val resolved = runCatching { onlineRepository.resolvePlayableFiles(track) }
+                .getOrNull()
+                .orEmpty()
+                .filter { it.isPlayable }
+            if (resolved.isEmpty()) {
+                onResult(false)
+                return@launch
+            }
+            playback.playTracks(resolved.map { it.toTrack() }, 0)
+            onResult(true)
+        }
+    }
+
+    fun signInWithGoogle(activity: Activity, onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            val result = googleAuth.signIn(activity)
+            val message = result.fold(
+                onSuccess = { account -> "Masuk sebagai ${account.displayName}" },
+                onFailure = { error ->
+                    error.message?.takeIf { it.isNotBlank() } ?: "Gagal masuk dengan Google"
+                }
+            )
+            onResult(message)
+        }
+    }
+
+    fun signOutGoogle() {
+        googleAuth.signOut()
     }
 
     // Library Health: Duplicates & Corrupt Files

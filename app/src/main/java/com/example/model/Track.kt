@@ -24,7 +24,9 @@ data class Track(
     val replayGainDb: Float? = null,
     val fileSizeBytes: Long = 0L,
     val moodTags: List<String> = emptyList(),
-    val bookmarkPositionMs: Long = 0L
+    val bookmarkPositionMs: Long = 0L,
+    /** Lagu yang dialirkan dari katalog online (bukan file perangkat). */
+    val isOnline: Boolean = false
 ) {
     val isLongFormAudio: Boolean
         get() = durationMs >= 10 * 60_000L
