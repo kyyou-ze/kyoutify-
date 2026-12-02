@@ -32,7 +32,20 @@ class LibrarySearchAndM3uTest {
         assertTrue(LibrarySearchAndM3u.fuzzyMatchScore("yoru", "Yoru ni kakeru") >= 85)
         assertTrue("Typo should still match", LibrarySearchAndM3u.fuzzyMatchScore("yrou kakeru", "Yoru ni kakeru") >= 0)
         assertTrue("Subsequence should match", LibrarySearchAndM3u.fuzzyMatchScore("yrnkkr", "Yoru ni kakeru") >= 0)
+        assertTrue("Punctuation-insensitive match", LibrarySearchAndM3u.fuzzyMatchScore("lofi", "Lo-Fi Chill") >= 80)
         assertEquals(-1, LibrarySearchAndM3u.fuzzyMatchScore("zzzzqqqq", "Yoru ni kakeru"))
+        assertEquals("Short unrelated subsequence should not match", -1, LibrarySearchAndM3u.fuzzyMatchScore("era", "Memory Lane"))
+        assertEquals("Distant 4-char word should not match", -1, LibrarySearchAndM3u.fuzzyMatchScore("love", "Home"))
+    }
+
+    @Test
+    fun crossFieldTrackSearchMatchesArtistPlusTitle() {
+        val idol = sampleTrack(1L, "Idol", "YOASOBI")
+        val other = sampleTrack(2L, "Senja Tenang", "Kyoutify")
+        val idolScore = LibrarySearchAndM3u.scoreTrackMatch("yoasobi idol", idol)
+        val otherScore = LibrarySearchAndM3u.scoreTrackMatch("yoasobi idol", other)
+        assertTrue("Combined artist + title query should match", idolScore >= 0)
+        assertEquals(-1, otherScore)
     }
 
     @Test

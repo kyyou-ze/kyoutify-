@@ -3,6 +3,9 @@
     <cache-path
         name="lyric_cards"
         path="lyric_cards/" />
+    <cache-path
+        name="passports"
+        path="passports/" />
     <files-path
         name="covers"
         path="covers/" />

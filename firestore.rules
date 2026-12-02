@@ -1,0 +1,130 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.alias is string && data.alias.size() >= 1 && data.alias.size() <= 40 &&
+             data.dailyGoalMinutes is int && data.dailyGoalMinutes >= 10 && data.dailyGoalMinutes <= 600 &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 180)) &&
+             (!('archetype' in data) || (data.archetype is string && data.archetype.size() <= 60)) &&
+             (!('totalMinutes' in data) || (data.totalMinutes is int && data.totalMinutes >= 0 && data.totalMinutes <= 10000000)) &&
+             (!('totalPlays' in data) || (data.totalPlays is int && data.totalPlays >= 0 && data.totalPlays <= 10000000)) &&
+             (!('topArtist' in data) || (data.topArtist is string && data.topArtist.size() <= 100)) &&
+             (!('signatureTitle' in data) || (data.signatureTitle is string && data.signatureTitle.size() <= 120)) &&
+             (!('signatureArtist' in data) || (data.signatureArtist is string && data.signatureArtist.size() <= 100)) &&
+             (!('accentTheme' in data) || (data.accentTheme is string && data.accentTheme in ['SAGE', 'SAND', 'LAVENDER', 'SLATE']));
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'alias', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'alias', 'bio', 'dailyGoalMinutes', 'archetype',
+                         'totalMinutes', 'totalPlays', 'topArtist',
+                         'signatureTitle', 'signatureArtist', 'accentTheme',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'alias', 'bio', 'dailyGoalMinutes', 'archetype',
+                         'totalMinutes', 'totalPlays', 'topArtist',
+                         'signatureTitle', 'signatureArtist', 'accentTheme',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function isValidSonicBlend(data) {
+      return data.blendCode is string && data.blendCode.size() >= 4 && data.blendCode.size() <= 32 &&
+             data.blendCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.alias is string && data.alias.size() >= 1 && data.alias.size() <= 40 &&
+             data.archetypeTitle is string && data.archetypeTitle.size() >= 1 && data.archetypeTitle.size() <= 60 &&
+             data.badgeCode is string && data.badgeCode.size() >= 1 && data.badgeCode.size() <= 16 &&
+             data.payloadCode is string && data.payloadCode.size() >= 8 && data.payloadCode.size() <= 1024 &&
+             (!('topArtist' in data) || (data.topArtist is string && data.topArtist.size() <= 100)) &&
+             (!('accentTheme' in data) || (data.accentTheme is string && data.accentTheme in ['SAGE', 'SAND', 'LAVENDER', 'SLATE']));
+    }
+
+    match /sonicBlends/{blendCode} {
+      allow get: if isSignedIn() && isValidId(blendCode);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(blendCode) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().blendCode == blendCode &&
+                       incoming().keys().hasAll([
+                         'blendCode', 'ownerUid', 'alias', 'archetypeTitle',
+                         'badgeCode', 'payloadCode', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'blendCode', 'ownerUid', 'alias', 'archetypeTitle',
+                         'badgeCode', 'payloadCode', 'topArtist', 'accentTheme',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidSonicBlend(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(blendCode) &&
+                       existing().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().blendCode == existing().blendCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidSonicBlend(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'alias', 'archetypeTitle', 'badgeCode', 'payloadCode',
+                         'topArtist', 'accentTheme', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(blendCode) && existing().ownerUid == request.auth.uid;
+    }
+  }
+}

@@ -53,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -68,8 +70,10 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.model.AudioLabPreset
 import com.example.model.Track
 import com.example.model.formatDuration
+import com.example.ui.theme.BgDeep
 import com.example.ui.theme.SoftOutlineVariant
 import com.example.ui.theme.SurfaceCard
 import com.example.ui.theme.SurfaceElevated
@@ -91,7 +95,7 @@ fun KyoutifyAlbumArt(
         modifier = modifier.size(size),
         shape = shape,
         color = SurfaceElevated,
-        border = BorderStroke(0.5.dp, SoftOutlineVariant)
+        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.16f))
     ) {
         AsyncImage(
             model = ImageRequest.Builder(context)
@@ -128,6 +132,7 @@ fun TrackListRow(
     matchedViaLyric: Boolean = false,
     onEditMoodTags: () -> Unit = {},
     onAutoFetchMetadata: () -> Unit = {},
+    onStartRadio: () -> Unit = {},
     trailingExtraContent: (@Composable () -> Unit)? = null
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -145,7 +150,7 @@ fun TrackListRow(
         targetValue = if (isCurrent) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
         } else {
-            SurfaceCard.copy(alpha = 0.72f)
+            SurfaceCard.copy(alpha = 0.50f)
         },
         animationSpec = tween(220),
         label = "track_row_bg"
@@ -160,6 +165,23 @@ fun TrackListRow(
         animationSpec = tween(220),
         label = "track_title_color"
     )
+
+    val rimBrush = if (isCurrent) {
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = 0.42f),
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.62f),
+                Color.White.copy(alpha = 0.12f)
+            )
+        )
+    } else {
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = 0.24f),
+                Color.White.copy(alpha = 0.06f)
+            )
+        )
+    }
 
     Box(
         modifier = modifier
@@ -212,19 +234,24 @@ fun TrackListRow(
                     )
                 }
                 .testTag("track_row_${track.id}")
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .clickable(onClick = onClick),
-            shape = RoundedCornerShape(18.dp),
-            color = rowBg,
-            border = if (isCurrent) {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-            } else {
-                BorderStroke(0.5.dp, SoftOutlineVariant.copy(alpha = 0.6f))
-            }
+            shape = RoundedCornerShape(20.dp),
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, rimBrush)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (isCurrent) 0.12f else 0.08f),
+                                rowBg,
+                                BgDeep.copy(alpha = 0.54f)
+                            )
+                        )
+                    )
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -379,6 +406,16 @@ fun TrackListRow(
                             }
                         )
                         DropdownMenuItem(
+                            text = { Text("Putar radio lagu") },
+                            leadingIcon = {
+                                Icon(KyoutifyIcons.RadioWave, contentDescription = null)
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onStartRadio()
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("Tambah ke playlist") },
                             leadingIcon = {
                                 Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null)
@@ -438,19 +475,20 @@ fun TrackListRow(
 @Composable
 private fun MiniBadgeChip(
     text: String,
-    containerColor: androidx.compose.ui.graphics.Color,
-    contentColor: androidx.compose.ui.graphics.Color
+    containerColor: Color,
+    contentColor: Color
 ) {
     Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = containerColor
+        shape = RoundedCornerShape(8.dp),
+        color = containerColor.copy(alpha = 0.72f),
+        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.16f))
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
             color = contentColor,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
 }
@@ -460,41 +498,90 @@ fun MiniPlayerBar(
     track: Track,
     isPlaying: Boolean,
     progressFraction: Float,
+    activeAudioLabPreset: AudioLabPreset = AudioLabPreset.NORMAL,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
+    onSkipPrevious: () -> Unit = {},
     onOpenNowPlaying: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val density = LocalDensity.current
+    val maxSwipePx = remember(density) { with(density) { 88.dp.toPx() } }
+    val triggerSwipePx = remember(density) { with(density) { 52.dp.toPx() } }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val animatedOffset by animateFloatAsState(
+        targetValue = dragOffset,
+        animationSpec = spring(),
+        label = "mini_player_swipe_offset"
+    )
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val rimBrush = Brush.linearGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.34f),
+            primaryColor.copy(alpha = 0.36f),
+            Color.White.copy(alpha = 0.08f)
+        )
+    )
+    val fillBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.14f),
+            primaryColor.copy(alpha = 0.10f),
+            SurfaceElevated.copy(alpha = 0.72f),
+            BgDeep.copy(alpha = 0.80f)
+        )
+    )
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .offset { IntOffset(animatedOffset.roundToInt(), 0) }
+            .pointerInput(track.id) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        when {
+                            dragOffset <= -triggerSwipePx -> onSkipNext()
+                            dragOffset >= triggerSwipePx -> onSkipPrevious()
+                        }
+                        dragOffset = 0f
+                    },
+                    onDragCancel = { dragOffset = 0f },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        dragOffset = (dragOffset + dragAmount).coerceIn(-maxSwipePx, maxSwipePx)
+                    }
+                )
+            }
             .testTag("mini_player_bar")
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(26.dp))
             .clickable(onClick = onOpenNowPlaying),
-        shape = RoundedCornerShape(22.dp),
-        color = SurfaceElevated,
-        tonalElevation = 4.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+        shape = RoundedCornerShape(26.dp),
+        color = Color.Transparent,
+        tonalElevation = 6.dp,
+        border = BorderStroke(1.dp, rimBrush)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(fillBrush)
+        ) {
             LinearProgressIndicator(
                 progress = { progressFraction.coerceIn(0f, 1f) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.5.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                color = primaryColor,
+                trackColor = Color.White.copy(alpha = 0.08f)
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 KyoutifyAlbumArt(
                     artworkUri = track.artworkUri,
                     contentDescription = "Sampul ${track.title}",
-                    size = 46.dp,
+                    size = 44.dp,
                     shape = RoundedCornerShape(12.dp)
                 )
 
@@ -508,40 +595,51 @@ fun MiniPlayerBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = track.artist,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    IconButton(
-                        onClick = onTogglePlayPause,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("mini_player_play_pause")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "Jeda" else "Putar",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
+                        if (activeAudioLabPreset != AudioLabPreset.NORMAL) {
+                            MiniBadgeChip(
+                                text = activeAudioLabPreset.displayName,
+                                containerColor = primaryColor.copy(alpha = 0.22f),
+                                contentColor = primaryColor
+                            )
+                        }
                     }
                 }
 
-                IconButton(
+                Spacer(modifier = Modifier.width(6.dp))
+
+                LiquidGlassIconButton(
+                    onClick = onTogglePlayPause,
+                    size = 48.dp,
+                    active = true,
+                    tintColor = primaryColor,
+                    modifier = Modifier.testTag("mini_player_play_pause")
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "Jeda" else "Putar",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                LiquidGlassIconButton(
                     onClick = onSkipNext,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("mini_player_next")
+                    size = 48.dp,
+                    tintColor = primaryColor,
+                    modifier = Modifier.testTag("mini_player_next")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,

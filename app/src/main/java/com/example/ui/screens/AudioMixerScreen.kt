@@ -2,11 +2,15 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Balance
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -31,20 +36,13 @@ import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SurroundSound
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,23 +50,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.model.AudioLabPreset
 import com.example.model.AudioMixerState
 import com.example.model.AudioOutputType
 import com.example.model.EqualizerPreset
+import com.example.ui.components.KyoutifyIcons
+import com.example.ui.components.LiquidGlassBox
+import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.LiquidGlassIconButton
+import com.example.ui.components.LiquidGlassPill
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.SoftOutlineVariant
-import com.example.ui.theme.SurfaceCard
 import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AudioMixerScreen(
     mixerState: AudioMixerState,
@@ -82,6 +94,10 @@ fun AudioMixerScreen(
     onVirtualizerChange: (Int) -> Unit,
     onPlaybackSpeedChange: (Float) -> Unit,
     onPlaybackPitchChange: (Float) -> Unit,
+    onSelectAudioLabPreset: (AudioLabPreset) -> Unit = {},
+    onReverbChange: (Float) -> Unit = {},
+    onSpatial8dChange: (Float) -> Unit = {},
+    onVinylWarmthChange: (Float) -> Unit = {},
     onAutoLevelChange: (Boolean) -> Unit,
     onReplayGainChange: (Boolean) -> Unit = {},
     onReplayGainPreampChange: (Float) -> Unit = {},
@@ -95,84 +111,338 @@ fun AudioMixerScreen(
     onAmbientCafeChange: (Float) -> Unit,
     onAmbientFireChange: (Float) -> Unit,
     onAmbientVinylChange: (Float) -> Unit,
+    onVocalReductionChange: (Float) -> Unit = {},
     onOpenThemeBackup: () -> Unit,
     onResetAll: () -> Unit,
     bottomContentPadding: Dp,
     modifier: Modifier = Modifier
 ) {
+    val deviceIcon = when (mixerState.activeOutputType) {
+        AudioOutputType.SPEAKER -> Icons.Rounded.Speaker
+        AudioOutputType.WIRED_HEADSET -> Icons.Rounded.Headphones
+        AudioOutputType.BLUETOOTH -> Icons.Rounded.BluetoothAudio
+    }
+
     LazyColumn(
         contentPadding = PaddingValues(
             start = 18.dp,
             end = 18.dp,
             top = 10.dp,
-            bottom = bottomContentPadding + 24.dp
+            bottom = bottomContentPadding + 20.dp
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = modifier.fillMaxSize()
     ) {
+        // Liquid Glass Studio Header
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            LiquidGlassCard(
+                elevated = true,
+                tintColor = MaterialTheme.colorScheme.primary
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Mixer & Equalizer",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = "DSP real-time untuk warna audio & suasana",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    IconButton(
-                        onClick = onOpenThemeBackup,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("mixer_theme_backup_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Palette,
-                            contentDescription = "Tema dan cadangan data",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "DSP STUDIO // LIQUID GLASS",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "Studio Audio",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = TextPrimary
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            LiquidGlassIconButton(
+                                onClick = onOpenThemeBackup,
+                                size = 48.dp,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.testTag("mixer_theme_backup_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Palette,
+                                    contentDescription = "Tema dan cadangan data",
+                                    tint = TextPrimary
+                                )
+                            }
+
+                            LiquidGlassPill(
+                                selected = false,
+                                onClick = onResetAll,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp),
+                                modifier = Modifier.testTag("mixer_reset_button")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.RestartAlt,
+                                        contentDescription = null,
+                                        tint = TextPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Reset",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = TextPrimary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
                     }
 
-                    OutlinedButton(
-                        onClick = onResetAll,
-                        border = BorderStroke(1.dp, SoftOutlineVariant),
-                        modifier = Modifier.testTag("mixer_reset_button")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Reset")
+                        GlassMetricChip(
+                            icon = deviceIcon,
+                            label = mixerState.activeOutputType.label,
+                            accent = MaterialTheme.colorScheme.primary
+                        )
+                        GlassMetricChip(
+                            icon = KyoutifyIcons.SpatialWave,
+                            label = "Lab: ${mixerState.audioLabPreset.displayName}",
+                            accent = MaterialTheme.colorScheme.secondary
+                        )
+                        GlassMetricChip(
+                            icon = Icons.Rounded.GraphicEq,
+                            label = if (mixerState.eqEnabled) "EQ: ${mixerState.selectedPreset.displayName}" else "EQ Nonaktif",
+                            accent = MaterialTheme.colorScheme.tertiary
+                        )
                     }
                 }
             }
         }
 
-        // Card 0: Output Device Auto-Profile & Volume Normalization
+        // Card 1: Audio Lab DSP (Slowed + Reverb, 8D Spatial, Vinyl Warmth, Nightcore)
         item {
-            val deviceIcon = when (mixerState.activeOutputType) {
-                AudioOutputType.SPEAKER -> Icons.Rounded.Speaker
-                AudioOutputType.WIRED_HEADSET -> Icons.Rounded.Headphones
-                AudioOutputType.BLUETOOTH -> Icons.Rounded.BluetoothAudio
-            }
             MixerSectionCard(
-                title = "Perangkat & Normalisasi",
+                title = "Lab Efek Audio (Real-Time DSP)",
+                icon = KyoutifyIcons.SpatialWave,
+                tintColor = MaterialTheme.colorScheme.secondary
+            ) {
+                Text(
+                    text = mixerState.audioLabPreset.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val selectable = AudioLabPreset.entries.filter { it != AudioLabPreset.CUSTOM }
+                    items(selectable, key = { it.name }) { preset ->
+                        val selected = mixerState.audioLabPreset == preset
+                        val icon = when (preset) {
+                            AudioLabPreset.NORMAL -> Icons.Rounded.GraphicEq
+                            AudioLabPreset.SLOWED_REVERB -> Icons.Rounded.AutoAwesome
+                            AudioLabPreset.SPATIAL_8D -> KyoutifyIcons.SpatialWave
+                            AudioLabPreset.VINYL_WARMTH -> KyoutifyIcons.VinylLab
+                            AudioLabPreset.NIGHTCORE -> Icons.Rounded.Speed
+                            AudioLabPreset.CUSTOM -> Icons.Rounded.GraphicEq
+                        }
+                        val cardAccent = when (preset) {
+                            AudioLabPreset.SLOWED_REVERB -> MaterialTheme.colorScheme.tertiary
+                            AudioLabPreset.SPATIAL_8D -> MaterialTheme.colorScheme.primary
+                            AudioLabPreset.VINYL_WARMTH -> MaterialTheme.colorScheme.secondary
+                            else -> MaterialTheme.colorScheme.primary
+                        }
+                        LiquidGlassBox(
+                            shape = RoundedCornerShape(18.dp),
+                            tintColor = cardAccent,
+                            elevated = selected,
+                            onClick = { onSelectAudioLabPreset(preset) },
+                            modifier = Modifier
+                                .width(138.dp)
+                                .testTag("audio_lab_preset_${preset.name.lowercase()}")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .background(
+                                        Brush.verticalGradient(
+                                            if (selected) {
+                                                listOf(cardAccent.copy(alpha = 0.34f), cardAccent.copy(alpha = 0.14f))
+                                            } else {
+                                                listOf(Color.White.copy(alpha = 0.07f), SurfaceElevated.copy(alpha = 0.45f))
+                                            }
+                                        )
+                                    )
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (selected) cardAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    text = preset.displayName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (preset == AudioLabPreset.NORMAL) "Jernih 1.0x"
+                                    else "Tempo ${"%.2f".format(preset.speed)}x",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                    color = if (selected) cardAccent else TextMuted
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                LabEffectSliderRow(
+                    label = "Gema Ruang (Stereo Reverb)",
+                    value = mixerState.reverbAmount,
+                    accent = MaterialTheme.colorScheme.tertiary,
+                    onValueChange = onReverbChange,
+                    testTag = "lab_reverb_slider"
+                )
+                LabEffectSliderRow(
+                    label = "Orbit 8D Spatial (Auto-Pan 360°)",
+                    value = mixerState.spatial8dAmount,
+                    accent = MaterialTheme.colorScheme.primary,
+                    onValueChange = onSpatial8dChange,
+                    testTag = "lab_spatial_8d_slider"
+                )
+                LabEffectSliderRow(
+                    label = "Kehangatan Vinyl Analog",
+                    value = mixerState.vinylWarmthAmount,
+                    accent = MaterialTheme.colorScheme.secondary,
+                    onValueChange = onVinylWarmthChange,
+                    testTag = "lab_vinyl_warmth_slider"
+                )
+            }
+        }
+
+        // Card 2: 5-Band Equalizer
+        item {
+            MixerSectionCard(
+                title = "Equalizer 5-Band (DSP)",
+                icon = Icons.Rounded.GraphicEq,
+                headerTrailing = {
+                    Switch(
+                        checked = mixerState.eqEnabled,
+                        onCheckedChange = onToggleEq,
+                        modifier = Modifier.testTag("eq_master_switch")
+                    )
+                }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Preset EQ Otomatis (Genre & Waktu)", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = mixerState.activeAutoEqReason
+                                ?: "Sesuaikan karakter suara otomatis sesuai genre & jam",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (mixerState.activeAutoEqReason != null) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                    Switch(
+                        checked = mixerState.autoGenreTimeEqEnabled,
+                        onCheckedChange = onAutoGenreTimeEqChange,
+                        modifier = Modifier.testTag("auto_genre_time_eq_switch")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(EqualizerPreset.entries) { preset ->
+                        LiquidGlassPill(
+                            selected = mixerState.selectedPreset == preset,
+                            onClick = { onSelectPreset(preset) },
+                            modifier = Modifier.testTag("eq_preset_${preset.name.lowercase()}")
+                        ) {
+                            Text(
+                                text = preset.displayName,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(185.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    mixerState.bandLevelsMb.forEachIndexed { index, levelMb ->
+                        val freqHz = mixerState.bandCenterFreqsHz.getOrElse(index) { 1000 }
+                        val freqLabel = if (freqHz >= 1000) {
+                            "${(freqHz / 1000f).let { if (it % 1f == 0f) it.toInt().toString() else "%.1f".format(it) }}k"
+                        } else {
+                            "${freqHz}Hz"
+                        }
+                        VerticalEqFader(
+                            freqLabel = freqLabel,
+                            levelMb = levelMb,
+                            minMb = mixerState.minBandMb,
+                            maxMb = mixerState.maxBandMb,
+                            enabled = mixerState.eqEnabled,
+                            onLevelChange = { newMb -> onBandLevelChange(index, newMb) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("eq_band_$index")
+                        )
+                    }
+                }
+            }
+        }
+
+        // Card 3: Output Device Auto-Profile & Normalization
+        item {
+            MixerSectionCard(
+                title = "Perangkat, Normalisasi & Transisi",
                 icon = deviceIcon
             ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                LiquidGlassBox(
+                    shape = RoundedCornerShape(16.dp),
+                    tintColor = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -189,7 +459,8 @@ fun AudioMixerScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Output Aktif: ${mixerState.activeOutputType.label}",
-                                style = MaterialTheme.typography.titleSmall
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary
                             )
                             Text(
                                 text = "Setelan EQ & mixer otomatis tersimpan per output",
@@ -202,69 +473,27 @@ fun AudioMixerScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Profil Otomatis Perangkat", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = "Muat ulang profil saat ganti earphone / speaker",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = mixerState.autoDeviceProfileEnabled,
-                        onCheckedChange = onAutoDeviceProfileChange,
-                        modifier = Modifier.testTag("auto_device_profile_switch")
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Normalisasi Volume (Auto-Level)", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = "Samakan kenyaringan antar lagu secara halus",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = mixerState.autoLevelEnabled,
-                        onCheckedChange = onAutoLevelChange,
-                        modifier = Modifier.testTag("auto_level_switch")
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Normalisasi ReplayGain", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = "Baca tag ReplayGain / R128 per lagu antar album",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = mixerState.replayGainEnabled,
-                        onCheckedChange = onReplayGainChange,
-                        modifier = Modifier.testTag("replay_gain_switch")
-                    )
-                }
+                MixerSwitchRow(
+                    title = "Profil Otomatis Perangkat",
+                    subtitle = "Muat ulang profil saat ganti earphone / speaker",
+                    checked = mixerState.autoDeviceProfileEnabled,
+                    onCheckedChange = onAutoDeviceProfileChange,
+                    testTag = "auto_device_profile_switch"
+                )
+                MixerSwitchRow(
+                    title = "Normalisasi Volume (Auto-Level)",
+                    subtitle = "Samakan kenyaringan antar lagu secara halus",
+                    checked = mixerState.autoLevelEnabled,
+                    onCheckedChange = onAutoLevelChange,
+                    testTag = "auto_level_switch"
+                )
+                MixerSwitchRow(
+                    title = "Normalisasi ReplayGain",
+                    subtitle = "Baca tag ReplayGain / R128 per lagu antar album",
+                    checked = mixerState.replayGainEnabled,
+                    onCheckedChange = onReplayGainChange,
+                    testTag = "replay_gain_switch"
+                )
 
                 if (mixerState.replayGainEnabled) {
                     Spacer(modifier = Modifier.height(4.dp))
@@ -289,75 +518,31 @@ fun AudioMixerScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Pemutaran Tanpa Jeda (Gapless)", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = "Transisi mulus untuk album live atau bersambung",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = mixerState.gaplessEnabled,
-                        onCheckedChange = onGaplessChange,
-                        modifier = Modifier.testTag("gapless_switch")
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Lewati Bagian Hening (Skip Silence)", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = "Pangkas jeda senyap panjang secara real-time",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = mixerState.skipSilenceEnabled,
-                        onCheckedChange = onSkipSilenceChange,
-                        modifier = Modifier.testTag("skip_silence_switch")
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Mode Wind-Down Malam", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = "Kecilkan volume & lembutkan treble jelang timer tidur habis",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = mixerState.windDownOnSleepTimer,
-                        onCheckedChange = onWindDownChange,
-                        modifier = Modifier.testTag("wind_down_switch")
-                    )
-                }
+                MixerSwitchRow(
+                    title = "Pemutaran Tanpa Jeda (Gapless)",
+                    subtitle = "Transisi mulus untuk album live atau bersambung",
+                    checked = mixerState.gaplessEnabled,
+                    onCheckedChange = onGaplessChange,
+                    testTag = "gapless_switch"
+                )
+                MixerSwitchRow(
+                    title = "Lewati Bagian Hening (Skip Silence)",
+                    subtitle = "Pangkas jeda senyap panjang secara real-time",
+                    checked = mixerState.skipSilenceEnabled,
+                    onCheckedChange = onSkipSilenceChange,
+                    testTag = "skip_silence_switch"
+                )
+                MixerSwitchRow(
+                    title = "Mode Wind-Down Malam",
+                    subtitle = "Kecilkan volume & lembutkan treble jelang timer tidur habis",
+                    checked = mixerState.windDownOnSleepTimer,
+                    onCheckedChange = onWindDownChange,
+                    testTag = "wind_down_switch"
+                )
             }
         }
 
-        // Card 1: Audio Balance & Stereo Channel Mixer
+        // Card 4: Audio Balance & Stereo Channel Mixer
         item {
             MixerSectionCard(
                 title = "Keseimbangan Suara (Mixer L / R)",
@@ -379,16 +564,18 @@ fun AudioMixerScreen(
                         text = "Keseimbangan Stereo",
                         style = MaterialTheme.typography.titleSmall
                     )
-                    TextButton(
+                    val label = when {
+                        mixerState.stereoBalance < -0.04f -> "Kiri ${(-mixerState.stereoBalance * 100).roundToInt()}%"
+                        mixerState.stereoBalance > 0.04f -> "Kanan ${(mixerState.stereoBalance * 100).roundToInt()}%"
+                        else -> "Seimbang (Tengah)"
+                    }
+                    LiquidGlassPill(
+                        selected = kotlin.math.abs(mixerState.stereoBalance) < 0.04f,
                         onClick = { onStereoBalanceChange(0f) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier.testTag("balance_center_button")
                     ) {
-                        val label = when {
-                            mixerState.stereoBalance < -0.04f -> "Kiri ${(-mixerState.stereoBalance * 100).roundToInt()}%"
-                            mixerState.stereoBalance > 0.04f -> "Kanan ${(mixerState.stereoBalance * 100).roundToInt()}%"
-                            else -> "Seimbang (Tengah)"
-                        }
-                        Text(label, style = MaterialTheme.typography.labelMedium)
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = TextPrimary)
                     }
                 }
 
@@ -406,7 +593,6 @@ fun AudioMixerScreen(
                         .testTag("stereo_balance_slider")
                 )
 
-                // Real-time L / R Output Meter Bars
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -452,7 +638,6 @@ fun AudioMixerScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Preamp Gain
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -473,124 +658,20 @@ fun AudioMixerScreen(
                         .testTag("preamp_slider")
                 )
 
-                // Mono Fold-down Switch
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Audio Mono (L + R)", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = "Nyaman saat memakai satu earphone",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = mixerState.isMono,
-                        onCheckedChange = onMonoChange,
-                        modifier = Modifier.testTag("mono_audio_switch")
-                    )
-                }
+                MixerSwitchRow(
+                    title = "Audio Mono (L + R)",
+                    subtitle = "Nyaman saat memakai satu earphone",
+                    checked = mixerState.isMono,
+                    onCheckedChange = onMonoChange,
+                    testTag = "mono_audio_switch"
+                )
             }
         }
 
-        // Card 2: Simple 5-Band Equalizer
+        // Card 5: Warmth, Spatial Widener, Crossfade & Karaoke Sing
         item {
             MixerSectionCard(
-                title = "Equalizer 5-Band (DSP)",
-                icon = Icons.Rounded.GraphicEq,
-                headerTrailing = {
-                    Switch(
-                        checked = mixerState.eqEnabled,
-                        onCheckedChange = onToggleEq,
-                        modifier = Modifier.testTag("eq_master_switch")
-                    )
-                }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Preset EQ Otomatis (Genre & Waktu)", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = mixerState.activeAutoEqReason
-                                ?: "Sesuaikan karakter suara otomatis sesuai genre & jam",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (mixerState.activeAutoEqReason != null) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
-                    Switch(
-                        checked = mixerState.autoGenreTimeEqEnabled,
-                        onCheckedChange = onAutoGenreTimeEqChange,
-                        modifier = Modifier.testTag("auto_genre_time_eq_switch")
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(EqualizerPreset.entries) { preset ->
-                        FilterChip(
-                            selected = mixerState.selectedPreset == preset,
-                            onClick = { onSelectPreset(preset) },
-                            label = { Text(preset.displayName) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ),
-                            modifier = Modifier.testTag("eq_preset_${preset.name.lowercase()}")
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(185.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    mixerState.bandLevelsMb.forEachIndexed { index, levelMb ->
-                        val freqHz = mixerState.bandCenterFreqsHz.getOrElse(index) { 1000 }
-                        val freqLabel = if (freqHz >= 1000) {
-                            "${(freqHz / 1000f).let { if (it % 1f == 0f) it.toInt().toString() else "%.1f".format(it) }}k"
-                        } else {
-                            "${freqHz}Hz"
-                        }
-                        VerticalEqFader(
-                            freqLabel = freqLabel,
-                            levelMb = levelMb,
-                            minMb = mixerState.minBandMb,
-                            maxMb = mixerState.maxBandMb,
-                            enabled = mixerState.eqEnabled,
-                            onLevelChange = { newMb -> onBandLevelChange(index, newMb) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("eq_band_$index")
-                        )
-                    }
-                }
-            }
-        }
-
-        // Card 3: Warmth, Spatial Effects & Crossfade
-        item {
-            MixerSectionCard(
-                title = "Kedalaman, Ruang & Crossfade",
+                title = "Kedalaman, Crossfade & Karaoke",
                 icon = Icons.Rounded.SurroundSound
             ) {
                 Row(
@@ -661,10 +742,39 @@ fun AudioMixerScreen(
                         .fillMaxWidth()
                         .testTag("crossfade_slider")
                 )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Mode Karaoke Sing (Redam Vokal)", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "Kurangi vokal tengah stereo untuk bernyanyi bersama lirik ELRC",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = "${(mixerState.vocalReductionAmount * 100f).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+                Slider(
+                    value = mixerState.vocalReductionAmount,
+                    onValueChange = onVocalReductionChange,
+                    valueRange = 0f..1f,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("vocal_reduction_slider")
+                )
             }
         }
 
-        // Card 4: Ambient Sound Layering (Procedural Synth)
+        // Card 6: Ambient Sound Layering (Procedural Synth)
         item {
             MixerSectionCard(
                 title = "Lapisan Suara Ambien",
@@ -704,12 +814,18 @@ fun AudioMixerScreen(
             }
         }
 
-        // Card 5: Speed & Pitch
+        // Card 7: Speed & Pitch (terhubung dengan preset Lab Audio)
         item {
             MixerSectionCard(
                 title = "Tempo & Karakter Nada",
                 icon = Icons.Rounded.Speed
             ) {
+                Text(
+                    text = "Preset Lab Efek Audio (Slowed + Reverb / Nightcore) ikut menyelaraskan tempo & nada di sini secara otomatis.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -757,6 +873,98 @@ fun AudioMixerScreen(
 }
 
 @Composable
+private fun GlassMetricChip(
+    icon: ImageVector,
+    label: String,
+    accent: Color
+) {
+    LiquidGlassBox(
+        shape = RoundedCornerShape(50),
+        tintColor = accent
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun MixerSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag)
+        )
+    }
+}
+
+@Composable
+private fun LabEffectSliderRow(
+    label: String,
+    value: Float,
+    accent: Color,
+    onValueChange: (Float) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, style = MaterialTheme.typography.titleSmall)
+        Text(
+            text = "${(value * 100f).roundToInt()}%",
+            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
+            color = accent
+        )
+    }
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = 0f..1f,
+        colors = SliderDefaults.colors(
+            thumbColor = accent,
+            activeTrackColor = accent,
+            inactiveTrackColor = SurfaceElevated
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    )
+}
+
+@Composable
 private fun AmbientSliderRow(
     label: String,
     value: Float,
@@ -787,15 +995,15 @@ private fun AmbientSliderRow(
 @Composable
 private fun MixerSectionCard(
     title: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
+    tintColor: Color = MaterialTheme.colorScheme.primary,
     headerTrailing: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = SurfaceCard,
-        border = BorderStroke(0.5.dp, SoftOutlineVariant)
+    LiquidGlassCard(
+        shape = RoundedCornerShape(24.dp),
+        tintColor = tintColor,
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -808,20 +1016,25 @@ private fun MixerSectionCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Surface(
+                    LiquidGlassBox(
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
+                        tintColor = tintColor,
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(8.dp)
+                            tint = tintColor,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(20.dp)
                         )
                     }
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
                     )
                 }
                 headerTrailing?.invoke()
@@ -845,7 +1058,7 @@ private fun VerticalEqFader(
     val span = (maxMb - minMb).coerceAtLeast(1)
     val fraction = ((levelMb - minMb).toFloat() / span.toFloat()).coerceIn(0f, 1f)
     val primaryColor = if (enabled) MaterialTheme.colorScheme.primary else TextMuted
-    val trackColor = SurfaceElevated
+    val trackColor = SurfaceElevated.copy(alpha = 0.72f)
     val centerLineColor = SoftOutlineVariant
 
     var boxHeightPx by remember { mutableFloatStateOf(1f) }
@@ -890,7 +1103,6 @@ private fun VerticalEqFader(
                 val usableHeight = (size.height - paddingY * 2f).coerceAtLeast(1f)
                 val centerY = paddingY + usableHeight * 0.5f
 
-                // Track background
                 drawRoundRect(
                     color = trackColor,
                     topLeft = Offset(left, paddingY),
@@ -898,7 +1110,6 @@ private fun VerticalEqFader(
                     cornerRadius = CornerRadius(trackWidth / 2f, trackWidth / 2f)
                 )
 
-                // Zero dB tick mark
                 drawLine(
                     color = centerLineColor,
                     start = Offset(left - 6.dp.toPx(), centerY),
@@ -906,20 +1117,18 @@ private fun VerticalEqFader(
                     strokeWidth = 1.5.dp.toPx()
                 )
 
-                // Active fill from center to thumb
                 val thumbY = paddingY + usableHeight * (1f - fraction)
                 val fillTop = minOf(centerY, thumbY)
                 val fillHeight = kotlin.math.abs(centerY - thumbY)
                 if (fillHeight > 1f) {
                     drawRoundRect(
-                        color = primaryColor.copy(alpha = 0.7f),
+                        color = primaryColor.copy(alpha = 0.78f),
                         topLeft = Offset(left, fillTop),
                         size = Size(trackWidth, fillHeight),
                         cornerRadius = CornerRadius(trackWidth / 2f, trackWidth / 2f)
                     )
                 }
 
-                // Soft circular thumb
                 drawCircle(
                     color = primaryColor,
                     radius = 9.dp.toPx(),

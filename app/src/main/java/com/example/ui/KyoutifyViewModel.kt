@@ -2,18 +2,28 @@ package com.example.ui
 
 import android.app.Activity
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
 import com.example.auth.GoogleAccount
+import com.example.data.remote.CloudProfileSyncPayload
+import com.example.data.remote.CloudSonicBlendPayload
+import com.example.data.remote.CloudUserProfile
 import com.example.data.repository.AutoFetchOutcome
 import com.example.data.repository.LibraryHealthReport
 import com.example.data.repository.LibrarySearchAndM3u
 import com.example.data.repository.ListeningStatsSummary
 import com.example.data.repository.MonthlyRecapSummary
+import com.example.data.repository.DaylistMix
 import com.example.data.repository.OnlineMusicRepository
 import com.example.data.repository.OnlineSort
+import com.example.data.repository.SmartMixEngine
+import com.example.data.repository.SonicBlendEngine
+import com.example.data.repository.SonicBlendProfile
+import com.example.data.repository.SonicBlendResult
+import com.example.model.AudioLabPreset
 import com.example.model.AudioMixerState
 import com.example.model.EqualizerPreset
 import com.example.model.LyricsData
@@ -23,16 +33,20 @@ import com.example.model.PlaylistSummary
 import com.example.model.Track
 import com.example.playback.PlaybackUiState
 import com.example.ui.theme.KyoutifyAccentTheme
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -57,6 +71,13 @@ data class LibraryGroupItem(
     val coverArtworkUri: String?
 )
 
+sealed interface CloudProfileState {
+    data object SignedOut : CloudProfileState
+    data object Loading : CloudProfileState
+    data class Ready(val profile: CloudUserProfile?) : CloudProfileState
+    data class Error(val message: String) : CloudProfileState
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class KyoutifyViewModel(
     private val container: AppContainer
@@ -67,6 +88,7 @@ class KyoutifyViewModel(
     private val mixer = container.audioMixerController
     private val onlineRepository = OnlineMusicRepository
     private val googleAuth = container.googleSignInManager
+    private val firestoreProfile = container.firestoreProfileRepository
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -112,11 +134,28 @@ class KyoutifyViewModel(
     private val _onlineSort = MutableStateFlow(OnlineSort.POPULAR)
     val onlineSort: StateFlow<OnlineSort> = _onlineSort.asStateFlow()
 
+    private var onlineLoadJob: kotlinx.coroutines.Job? = null
+
     private val _isLoadingOnline = MutableStateFlow(false)
     val isLoadingOnline: StateFlow<Boolean> = _isLoadingOnline.asStateFlow()
 
     private val _onlineError = MutableStateFlow<String?>(null)
     val onlineError: StateFlow<String?> = _onlineError.asStateFlow()
+
+    private val _resolvingOnlineId = MutableStateFlow<String?>(null)
+    val resolvingOnlineId: StateFlow<String?> = _resolvingOnlineId.asStateFlow()
+
+    private val _isSyncingCloudProfile = MutableStateFlow(false)
+    val isSyncingCloudProfile: StateFlow<Boolean> = _isSyncingCloudProfile.asStateFlow()
+
+    private val _sonicBlendResult = MutableStateFlow<SonicBlendResult?>(null)
+    val sonicBlendResult: StateFlow<SonicBlendResult?> = _sonicBlendResult.asStateFlow()
+
+    private val _isLoadingBlend = MutableStateFlow(false)
+    val isLoadingBlend: StateFlow<Boolean> = _isLoadingBlend.asStateFlow()
+
+    private val _publishedBlendCode = MutableStateFlow<String?>(null)
+    val publishedBlendCode: StateFlow<String?> = _publishedBlendCode.asStateFlow()
 
     val googleAccount: StateFlow<GoogleAccount?> = googleAuth.account
     val isGoogleSignInConfigured: Boolean get() = googleAuth.isConfigured
@@ -165,7 +204,40 @@ class KyoutifyViewModel(
     val monthlyRecap: StateFlow<MonthlyRecapSummary> = repository.monthlyRecapSummary
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MonthlyRecapSummary())
 
+    val daylistMix: StateFlow<DaylistMix?> = combine(allTracks, favoriteIds) { tracks, favs ->
+        SmartMixEngine.buildDaylist(tracks, favs)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
     val isScanning: StateFlow<Boolean> = repository.isScanning
+
+    // Firestore profile stream: strictly gated behind authenticated Google UID
+    val cloudProfileState: StateFlow<CloudProfileState> = googleAccount
+        .map { it?.uid?.takeIf { uid -> uid.isNotBlank() } }
+        .distinctUntilChanged()
+        .flatMapLatest { uid ->
+            if (uid == null) {
+                flowOf(CloudProfileState.SignedOut)
+            } else {
+                firestoreProfile.observeProfile(uid)
+                    .map<CloudUserProfile?, CloudProfileState> { profile ->
+                        CloudProfileState.Ready(profile)
+                    }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val rootError = firestoreError ?: error
+                        Log.w(TAG, "Error observing cloud profile", rootError)
+                        emit(
+                            CloudProfileState.Error(
+                                rootError.localizedMessage ?: "Gagal menyinkronkan profil cloud"
+                            )
+                        )
+                    }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CloudProfileState.Loading)
 
     val lyricMatchedTrackIds: StateFlow<Set<Long>> = combine(
         _searchQuery,
@@ -223,14 +295,11 @@ class KyoutifyViewModel(
                 return@mapNotNull track to 100
             }
 
-            val metaScore = maxOf(
-                LibrarySearchAndM3u.fuzzyMatchScore(q, track.title),
-                LibrarySearchAndM3u.fuzzyMatchScore(q, track.artist),
-                LibrarySearchAndM3u.fuzzyMatchScore(q, track.album),
-                LibrarySearchAndM3u.fuzzyMatchScore(q, track.folderName)
+            val bestScore = LibrarySearchAndM3u.scoreTrackMatch(
+                queryRaw = q,
+                track = track,
+                lyricText = lyricsMap[track.id]
             )
-            val lyricHit = if (q.length >= 2 && lyricsMap[track.id]?.contains(q) == true) 65 else -1
-            val bestScore = maxOf(metaScore, lyricHit)
             if (bestScore >= 0) track to bestScore else null
         }
 
@@ -345,11 +414,19 @@ class KyoutifyViewModel(
         playback.playTracks(tracks.shuffled(), 0)
     }
 
+    fun startSongRadio(seedTrack: Track) {
+        val radioQueue = SmartMixEngine.buildSongRadio(seedTrack, allTracks.value)
+        playback.playTracks(radioQueue, 0)
+    }
+
     fun playNext(track: Track) = playback.addToQueueNext(track)
     fun moveQueueItem(fromIndex: Int, toIndex: Int) = playback.moveQueueItem(fromIndex, toIndex)
     fun removeFromQueue(index: Int) = playback.removeFromQueue(index)
     fun togglePlayPause() = playback.togglePlayPause()
     fun seekTo(positionMs: Long) = playback.seekTo(positionMs)
+    fun seekByDelta(deltaMs: Long) = playback.seekByDelta(deltaMs)
+    fun toggleAbLoopPoint() = playback.toggleAbLoopPoint()
+    fun clearAbLoop() = playback.clearAbLoop()
     fun restartFromBeginning() = playback.restartFromBeginning()
     fun toggleManualBookmark() = playback.toggleManualBookmark()
     fun skipNext() = playback.skipNext()
@@ -497,22 +574,29 @@ class KyoutifyViewModel(
 
     fun loadOnlineMusic(
         query: String? = null,
-        sort: OnlineSort = _onlineSort.value
+        sort: OnlineSort? = null
     ) {
-        if (_isLoadingOnline.value) return
-        val term = query ?: _onlineSearchQuery.value
-        _onlineSearchQuery.value = term
-        _onlineSort.value = sort
-        viewModelScope.launch {
-            fetchOnlinePage(term, page = 1, sort = sort, append = false)
+        val term = (query ?: _onlineSearchQuery.value).trim()
+        val previousTerm = _onlineSearchQuery.value.trim()
+        val effectiveSort = sort ?: when {
+            term.isNotEmpty() && previousTerm != term -> OnlineSort.RELEVANT
+            term.isNotEmpty() && _onlineSort.value == OnlineSort.POPULAR && query != null -> OnlineSort.RELEVANT
+            term.isEmpty() && _onlineSort.value == OnlineSort.RELEVANT -> OnlineSort.POPULAR
+            else -> _onlineSort.value
+        }
+        _onlineSearchQuery.value = query ?: _onlineSearchQuery.value
+        _onlineSort.value = effectiveSort
+        onlineLoadJob?.cancel()
+        onlineLoadJob = viewModelScope.launch {
+            fetchOnlinePage(term, page = 1, sort = effectiveSort, append = false)
         }
     }
 
     fun loadMoreOnlineMusic() {
         if (_isLoadingOnline.value || !_onlineHasMore.value) return
         val nextPage = _onlinePage.value + 1
-        viewModelScope.launch {
-            fetchOnlinePage(_onlineSearchQuery.value, nextPage, _onlineSort.value, append = true)
+        onlineLoadJob = viewModelScope.launch {
+            fetchOnlinePage(_onlineSearchQuery.value.trim(), nextPage, _onlineSort.value, append = true)
         }
     }
 
@@ -538,8 +622,11 @@ class KyoutifyViewModel(
     }
 
     fun playOnlineTrack(track: OnlineTrack, onResult: (Boolean) -> Unit) {
+        if (_resolvingOnlineId.value != null) return
         viewModelScope.launch {
+            _resolvingOnlineId.value = track.identifier
             val resolved = runCatching { onlineRepository.resolveSingle(track) }.getOrNull()
+            _resolvingOnlineId.value = null
             if (resolved?.isPlayable != true) {
                 onResult(false)
                 return@launch
@@ -550,11 +637,14 @@ class KyoutifyViewModel(
     }
 
     fun playOnlineCollection(track: OnlineTrack, onResult: (Boolean) -> Unit) {
+        if (_resolvingOnlineId.value != null) return
         viewModelScope.launch {
+            _resolvingOnlineId.value = track.identifier
             val resolved = runCatching { onlineRepository.resolvePlayableFiles(track) }
                 .getOrNull()
                 .orEmpty()
                 .filter { it.isPlayable }
+            _resolvingOnlineId.value = null
             if (resolved.isEmpty()) {
                 onResult(false)
                 return@launch
@@ -567,6 +657,9 @@ class KyoutifyViewModel(
     fun signInWithGoogle(activity: Activity, onResult: (String) -> Unit) {
         viewModelScope.launch {
             val result = googleAuth.signIn(activity)
+            result.onSuccess {
+                syncCloudProfileInternal(it.uid)
+            }
             val message = result.fold(
                 onSuccess = { account -> "Masuk sebagai ${account.displayName}" },
                 onFailure = { error ->
@@ -578,7 +671,193 @@ class KyoutifyViewModel(
     }
 
     fun signOutGoogle() {
-        googleAuth.signOut()
+        viewModelScope.launch {
+            googleAuth.signOut()
+        }
+    }
+
+    fun syncCloudProfile(onResult: (String) -> Unit) {
+        val uid = googleAccount.value?.uid
+        if (uid.isNullOrBlank()) {
+            onResult("Masuk dengan Google terlebih dahulu untuk sinkronisasi cloud.")
+            return
+        }
+        viewModelScope.launch {
+            val res = syncCloudProfileInternal(uid)
+            onResult(
+                res.fold(
+                    onSuccess = { "Paspor Sonic tersinkron ke Firestore" },
+                    onFailure = { err ->
+                        err.localizedMessage ?: "Gagal menyinkronkan profil cloud"
+                    }
+                )
+            )
+        }
+    }
+
+    fun applyCloudProfileToLocal(cloud: CloudUserProfile) {
+        if (cloud.alias.isNotBlank() || cloud.bio.isNotBlank()) {
+            mixer.updateProfileIdentity(
+                alias = cloud.alias.ifBlank { mixerState.value.profileAlias },
+                bio = cloud.bio.ifBlank { mixerState.value.profileBio }
+            )
+        }
+        if (cloud.dailyGoalMinutes in 10L..600L) {
+            mixer.setProfileDailyGoalMinutes(cloud.dailyGoalMinutes.toInt())
+        }
+        KyoutifyAccentTheme.entries.firstOrNull { it.name == cloud.accentTheme }?.let { theme ->
+            mixer.setAccentTheme(theme)
+        }
+    }
+
+    private suspend fun syncCloudProfileInternal(uid: String): Result<Unit> {
+        if (_isSyncingCloudProfile.value) return Result.success(Unit)
+        _isSyncingCloudProfile.value = true
+        return try {
+            val account = googleAccount.value
+            val mixerVal = mixerState.value
+            val stats = listeningStats.value
+            val tracks = allTracks.value
+            val signature = tracks.firstOrNull { it.id == mixerVal.profileSignatureTrackId }
+            val archetype = computeListenerArchetype(
+                tracks = tracks,
+                tracksWithLyrics = trackIdsWithLyrics.value,
+                playlistCount = playlists.value.size,
+                totalMinutes = stats.totalMinutes
+            )
+            val payload = CloudProfileSyncPayload(
+                alias = mixerVal.profileAlias.ifBlank { account?.displayName ?: "Pendengar Kyoutify" },
+                bio = mixerVal.profileBio,
+                dailyGoalMinutes = mixerVal.profileDailyGoalMinutes,
+                archetype = archetype.title,
+                totalMinutes = stats.totalMinutes,
+                totalPlays = stats.totalPlays,
+                topArtist = stats.topArtist.orEmpty(),
+                signatureTitle = signature?.title.orEmpty(),
+                signatureArtist = signature?.artist.orEmpty(),
+                accentTheme = mixerVal.accentTheme.name
+            )
+            firestoreProfile.syncProfile(uid, payload)
+        } finally {
+            _isSyncingCloudProfile.value = false
+        }
+    }
+
+    fun currentMyBlendProfile(): SonicBlendProfile {
+        val mixerVal = mixerState.value
+        val tracks = allTracks.value
+        val stats = listeningStats.value
+        val account = googleAccount.value
+        val archetype = computeListenerArchetype(
+            tracks = tracks,
+            tracksWithLyrics = trackIdsWithLyrics.value,
+            playlistCount = playlists.value.size,
+            totalMinutes = stats.totalMinutes
+        )
+        val signature = tracks.firstOrNull { it.id == mixerVal.profileSignatureTrackId }
+        val alias = mixerVal.profileAlias.ifBlank { account?.displayName ?: "Pendengar Kyoutify" }
+        return SonicBlendEngine.buildMyProfile(
+            alias = alias,
+            archetypeTitle = archetype.title,
+            badgeCode = archetype.badgeCode,
+            axes = archetype.axes,
+            topArtist = stats.topArtist,
+            allTracks = tracks,
+            signatureTrack = signature,
+            accentTheme = mixerVal.accentTheme.name
+        )
+    }
+
+    fun currentShareableBlendCode(): String {
+        return SonicBlendEngine.encodeBlendCode(currentMyBlendProfile())
+    }
+
+    fun publishMySonicBlendToCloud(onResult: (String) -> Unit) {
+        val uid = googleAccount.value?.uid
+        if (uid.isNullOrBlank()) {
+            onResult("Masuk dengan Google terlebih dahulu untuk menerbitkan kode cloud pendek.")
+            return
+        }
+        viewModelScope.launch {
+            _isLoadingBlend.value = true
+            val mine = currentMyBlendProfile()
+            val payloadCode = SonicBlendEngine.encodeBlendCode(mine)
+            val shortCode = SonicBlendEngine.shortBlendIdForUid(uid)
+            val res = firestoreProfile.publishSonicBlend(
+                CloudSonicBlendPayload(
+                    blendCode = shortCode,
+                    alias = mine.alias,
+                    archetypeTitle = mine.archetypeTitle,
+                    badgeCode = mine.badgeCode,
+                    payloadCode = payloadCode,
+                    topArtist = mine.topArtist.orEmpty(),
+                    accentTheme = mine.accentTheme
+                )
+            )
+            _isLoadingBlend.value = false
+            res.fold(
+                onSuccess = {
+                    _publishedBlendCode.value = shortCode
+                    onResult("Kode Cloud Sonic Blend diterbitkan: $shortCode")
+                },
+                onFailure = { err ->
+                    onResult(err.localizedMessage ?: "Gagal menerbitkan Sonic Blend ke Firestore")
+                }
+            )
+        }
+    }
+
+    fun matchFriendBlendCode(rawInput: String, onResult: (String) -> Unit) {
+        val trimmed = rawInput.trim()
+        if (trimmed.isBlank()) {
+            onResult("Tempel kode Sonic Blend teman terlebih dahulu.")
+            return
+        }
+        val mine = currentMyBlendProfile()
+        val offlineDecoded = SonicBlendEngine.decodeBlendCode(trimmed)
+        if (offlineDecoded != null) {
+            val result = SonicBlendEngine.computeBlendMatch(mine, offlineDecoded, allTracks.value)
+            _sonicBlendResult.value = result
+            onResult("Kecocokan ${result.compatibilityPercent}% dengan ${offlineDecoded.alias}!")
+            return
+        }
+
+        if (SonicBlendEngine.looksLikeCloudBlendCode(trimmed)) {
+            viewModelScope.launch {
+                _isLoadingBlend.value = true
+                val fetchRes = firestoreProfile.fetchSonicBlendByCode(trimmed)
+                _isLoadingBlend.value = false
+                fetchRes.fold(
+                    onSuccess = { cloud ->
+                        if (cloud == null) {
+                            onResult("Kode \"$trimmed\" tidak ditemukan di Firestore.")
+                        } else {
+                            val friendProfile = SonicBlendEngine.decodeBlendCode(cloud.payloadCode)
+                                ?: SonicBlendProfile(
+                                    alias = cloud.alias.ifBlank { "Teman Sonic" },
+                                    archetypeTitle = cloud.archetypeTitle.ifBlank { "Penjelajah Nada" },
+                                    badgeCode = cloud.badgeCode.ifBlank { "KYO-EX" },
+                                    axisScores = listOf(0.55f, 0.5f, 0.6f, 0.45f, 0.5f),
+                                    topArtist = cloud.topArtist.takeIf { it.isNotBlank() },
+                                    accentTheme = cloud.accentTheme
+                                )
+                            val result = SonicBlendEngine.computeBlendMatch(mine, friendProfile, allTracks.value)
+                            _sonicBlendResult.value = result
+                            onResult("Kecocokan ${result.compatibilityPercent}% dengan ${friendProfile.alias}!")
+                        }
+                    },
+                    onFailure = { err ->
+                        onResult(err.localizedMessage ?: "Gagal mengambil kode Sonic Blend")
+                    }
+                )
+            }
+        } else {
+            onResult("Format kode tidak dikenali. Gunakan kode KYB1:... atau kode cloud KYB...")
+        }
+    }
+
+    fun clearSonicBlendResult() {
+        _sonicBlendResult.value = null
     }
 
     // Library Health: Duplicates & Corrupt Files
@@ -625,6 +904,10 @@ class KyoutifyViewModel(
     fun setVirtualizer(strength: Int) = mixer.setVirtualizer(strength)
     fun setPlaybackSpeed(speed: Float) = mixer.setPlaybackSpeed(speed)
     fun setPlaybackPitch(pitch: Float) = mixer.setPlaybackPitch(pitch)
+    fun selectAudioLabPreset(preset: AudioLabPreset) = mixer.selectAudioLabPreset(preset)
+    fun setReverbAmount(amount: Float) = mixer.setReverbAmount(amount)
+    fun setSpatial8dAmount(amount: Float) = mixer.setSpatial8dAmount(amount)
+    fun setVinylWarmthAmount(amount: Float) = mixer.setVinylWarmthAmount(amount)
     fun setAutoLevelEnabled(enabled: Boolean) = mixer.setAutoLevelEnabled(enabled)
     fun setReplayGainEnabled(enabled: Boolean) = mixer.setReplayGainEnabled(enabled)
     fun setReplayGainPreampDb(db: Float) = mixer.setReplayGainPreampDb(db)
@@ -642,9 +925,19 @@ class KyoutifyViewModel(
     fun setDynamicArtworkThemeEnabled(enabled: Boolean) = mixer.setDynamicArtworkThemeEnabled(enabled)
     fun toggleFolderBlacklisted(folderName: String) = mixer.toggleFolderBlacklisted(folderName)
     fun setFolderBlacklisted(folderName: String, blacklisted: Boolean) = mixer.setFolderBlacklisted(folderName, blacklisted)
+    fun updateProfileIdentity(alias: String, bio: String) = mixer.updateProfileIdentity(alias, bio)
+    fun setProfileSignatureTrack(trackId: Long?) = mixer.setProfileSignatureTrack(trackId)
+    fun setProfileDailyGoalMinutes(minutes: Int) = mixer.setProfileDailyGoalMinutes(minutes)
+    fun setVocalReductionAmount(amount: Float) = mixer.setVocalReductionAmount(amount)
+    fun toggleVocalReduction() {
+        val next = if (mixerState.value.vocalReductionAmount > 0.1f) 0f else 0.85f
+        mixer.setVocalReductionAmount(next)
+    }
     fun resetMixer() = mixer.resetAll()
 
     companion object {
+        private const val TAG = "KyoutifyVM"
+
         val DEFAULT_MOOD_PRESETS = listOf(
             "Hujan",
             "Fokus",
@@ -661,5 +954,78 @@ class KyoutifyViewModel(
                     return KyoutifyViewModel(container) as T
                 }
             }
+    }
+}
+
+data class ListenerArchetype(
+    val title: String,
+    val subtitle: String,
+    val badgeCode: String,
+    val axes: List<Pair<String, Float>>
+)
+
+fun computeListenerArchetype(
+    tracks: List<Track>,
+    tracksWithLyrics: Set<Long>,
+    playlistCount: Int,
+    totalMinutes: Long
+): ListenerArchetype {
+    val total = tracks.size.coerceAtLeast(1)
+    val distinctArtists = tracks.map { it.artist }.distinct().size
+    val hiResCount = tracks.count { it.isHiRes || it.formatLabel in setOf("FLAC", "WAV", "ALAC") }
+    val lyricCount = tracks.count { it.id in tracksWithLyrics }
+
+    val eksplorasi = (distinctArtists.toFloat() / total.toFloat()).coerceIn(0.18f, 1f)
+    val lirik = (lyricCount.toFloat() / total.toFloat()).coerceIn(0.15f, 1f)
+    val fokus = (totalMinutes.toFloat() / 180f).coerceIn(0.2f, 1f)
+    val hires = (hiResCount.toFloat() / total.toFloat()).coerceIn(0.16f, 1f)
+    val kurasi = (playlistCount.toFloat() / 6f).coerceIn(0.2f, 1f)
+
+    val axes = listOf(
+        "Eksplorasi" to eksplorasi,
+        "Lirik" to lirik,
+        "Fokus" to fokus,
+        "Hi-Res" to hires,
+        "Kurasi" to kurasi
+    )
+
+    val topAxis = axes.maxByOrNull { it.second }?.first ?: "Fokus"
+    return when {
+        tracks.isEmpty() -> ListenerArchetype(
+            title = "Pengelana Baru",
+            subtitle = "Ruang dengar siap menampung cerita suaramu.",
+            badgeCode = "KYO-00",
+            axes = axes
+        )
+        topAxis == "Hi-Res" && hires >= 0.4f -> ListenerArchetype(
+            title = "Purist Akustik",
+            subtitle = "Menghargai detail lossless dan dinamika nada alami.",
+            badgeCode = "KYO-HR",
+            axes = axes
+        )
+        topAxis == "Lirik" -> ListenerArchetype(
+            title = "Puitis Sinkron",
+            subtitle = "Menikmati lagu kata demi kata hingga makna terdalam.",
+            badgeCode = "KYO-EL",
+            axes = axes
+        )
+        topAxis == "Kurasi" -> ListenerArchetype(
+            title = "Kurator Suasana",
+            subtitle = "Merangkai playlist tematik untuk setiap babak hari.",
+            badgeCode = "KYO-CR",
+            axes = axes
+        )
+        topAxis == "Eksplorasi" -> ListenerArchetype(
+            title = "Penjelajah Nada",
+            subtitle = "Koleksi kaya beragam artis, era, dan lanskap bunyi.",
+            badgeCode = "KYO-EX",
+            axes = axes
+        )
+        else -> ListenerArchetype(
+            title = "Arsitek Fokus",
+            subtitle = "Mendengarkan dengan tenang tanpa tergesa-gesa.",
+            badgeCode = "KYO-FC",
+            axes = axes
+        )
     }
 }

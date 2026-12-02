@@ -49,16 +49,16 @@ enum class KyoutifyAccentTheme(
     )
 }
 
-// Soft Nocturnal Charcoal & Warm Palette (Easy on the eyes, zero neon)
-val BgDeep = Color(0xFF121316)
-val SurfaceBase = Color(0xFF1A1C20)
-val SurfaceCard = Color(0xFF22252A)
-val SurfaceElevated = Color(0xFF2B2F36)
-val SurfaceHighest = Color(0xFF343942)
+// Obsidian Midnight Glass Palette (High legibility over translucent layers, zero neon)
+val BgDeep = Color(0xFF0B0D12)
+val SurfaceBase = Color(0xFF13161C)
+val SurfaceCard = Color(0xFF1B1F27)
+val SurfaceElevated = Color(0xFF242934)
+val SurfaceHighest = Color(0xFF2E3442)
 
-val TextPrimary = Color(0xFFEDEAE4)
-val TextSecondary = Color(0xFFB5B0A8)
-val TextMuted = Color(0xFF7D7972)
+val TextPrimary = Color(0xFFF3F0EA)
+val TextSecondary = Color(0xFFC5C0B8)
+val TextMuted = Color(0xFF9C9890)
 
 val SagePrimary = KyoutifyAccentTheme.SAGE.primary
 val SageContainer = KyoutifyAccentTheme.SAGE.primaryContainer
@@ -70,6 +70,6 @@ val SlateTertiary = Color(0xFFA8B3C7)
 val SlateOnTertiary = Color(0xFF1A2230)
 val SlateContainer = Color(0xFF293242)
 
-val SoftCoralError = Color(0xFFD98A82)
-val SoftOutline = Color(0xFF363A42)
-val SoftOutlineVariant = Color(0xFF282B31)
+val SoftCoralError = Color(0xFFE0928A)
+val SoftOutline = Color(0xFF3F4552)
+val SoftOutlineVariant = Color(0xFF2D323C)

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -61,22 +63,14 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -104,6 +98,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
+import com.example.model.AudioLabPreset
 import com.example.model.LyricLine
 import com.example.model.LyricsData
 import com.example.model.LyricsSource
@@ -118,6 +113,8 @@ import com.example.ui.theme.SurfaceBase
 import com.example.ui.theme.SurfaceCard
 import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -129,9 +126,19 @@ fun NowPlayingScreen(
     isFavorite: Boolean,
     isFetchingRemote: Boolean = false,
     windDownEnabled: Boolean = true,
+    playbackSpeed: Float = 1.0f,
+    vocalReductionAmount: Float = 0f,
+    activeAudioLabPreset: AudioLabPreset = AudioLabPreset.NORMAL,
+    onSelectAudioLabPreset: (AudioLabPreset) -> Unit = {},
     onCollapse: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onSeekByDelta: (Long) -> Unit = {},
+    onToggleAbLoop: () -> Unit = {},
+    onClearAbLoop: () -> Unit = {},
+    onToggleKaraoke: () -> Unit = {},
+    onCycleSpeed: () -> Unit = {},
+    onStartRadio: (Track) -> Unit = {},
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
     onToggleShuffle: () -> Unit,
@@ -161,8 +168,10 @@ fun NowPlayingScreen(
     var useVinylStyle by remember { mutableStateOf(true) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showTimerMenu by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     var showDualLanguage by remember { mutableStateOf(true) }
     var showAudioTechDialog by remember { mutableStateOf(false) }
+    var showAudioLabSheet by remember { mutableStateOf(false) }
     var lyricCardStartLine by remember { mutableStateOf<Int?>(null) }
 
     // Full-screen gestures state: brightness dimmer (right-edge vertical drag) & precision seek (art horizontal drag)
@@ -176,18 +185,24 @@ fun NowPlayingScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                        SurfaceBase,
-                        BgDeep
+            .background(BgDeep)
+    ) {
+        LiquidGlassBackdrop()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f),
+                            Color.Transparent,
+                            BgDeep.copy(alpha = 0.72f)
+                        )
                     )
                 )
-            )
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-    ) {
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -198,79 +213,70 @@ fun NowPlayingScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(
+                LiquidGlassIconButton(
                     onClick = onCollapse,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("now_playing_collapse")
+                    size = 44.dp,
+                    modifier = Modifier.testTag("now_playing_collapse")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "Tutup pemutar",
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(26.dp)
                     )
                 }
 
-                SingleChoiceSegmentedButtonRow {
-                    SegmentedButton(
-                        selected = !showLyricsTab,
-                        onClick = { showLyricsTab = false },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        icon = { Icon(Icons.Rounded.Album, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        modifier = Modifier.testTag("tab_cover_view")
+                LiquidGlassBox(
+                    shape = RoundedCornerShape(50.dp),
+                    elevated = false
+                ) {
+                    Row(
+                        modifier = Modifier.padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Sampul", style = MaterialTheme.typography.labelLarge)
-                    }
-                    SegmentedButton(
-                        selected = showLyricsTab,
-                        onClick = { showLyricsTab = true },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        icon = { Icon(Icons.Rounded.Lyrics, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        modifier = Modifier.testTag("tab_lyrics_view")
-                    ) {
-                        Text("Lirik", style = MaterialTheme.typography.labelLarge)
+                        LiquidGlassPill(
+                            selected = !showLyricsTab,
+                            onClick = { showLyricsTab = false },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+                            modifier = Modifier.testTag("tab_cover_view")
+                        ) {
+                            Text(
+                                text = "Sampul",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (!showLyricsTab) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (!showLyricsTab) TextPrimary else TextSecondary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        LiquidGlassPill(
+                            selected = showLyricsTab,
+                            onClick = { showLyricsTab = true },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+                            modifier = Modifier.testTag("tab_lyrics_view")
+                        ) {
+                            Text(
+                                text = "Lirik",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (showLyricsTab) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (showLyricsTab) TextPrimary else TextSecondary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onOpenPomodoro,
-                        modifier = Modifier
-                            .size(42.dp)
-                            .testTag("now_playing_pomodoro_button")
-                    ) {
-                        Icon(
-                            imageVector = KyoutifyIcons.TimerFocus,
-                            contentDescription = "Mode Fokus Pomodoro",
-                            tint = if (playbackState.pomodoro.isActive) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = onOpenCarMode,
-                        modifier = Modifier
-                            .size(42.dp)
-                            .testTag("now_playing_car_mode_button")
-                    ) {
-                        Icon(
-                            imageVector = KyoutifyIcons.DirectionsCar,
-                            contentDescription = "Mode Berkendara",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Box {
-                        IconButton(
+                        LiquidGlassIconButton(
                             onClick = { showTimerMenu = true },
-                            modifier = Modifier
-                                .size(42.dp)
-                                .testTag("sleep_timer_button")
+                            size = 44.dp,
+                            active = playbackState.sleepTimerRemainingMs != null,
+                            modifier = Modifier.testTag("sleep_timer_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Bedtime,
@@ -278,7 +284,7 @@ fun NowPlayingScreen(
                                 tint = if (playbackState.sleepTimerRemainingMs != null) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                    TextPrimary
                                 },
                                 modifier = Modifier.size(20.dp)
                             )
@@ -287,12 +293,12 @@ fun NowPlayingScreen(
                         DropdownMenu(
                             expanded = showTimerMenu,
                             onDismissRequest = { showTimerMenu = false },
-                            containerColor = SurfaceElevated
+                            containerColor = SurfaceElevated.copy(alpha = 0.96f)
                         ) {
                             listOf(null to "Matikan timer", 15 to "15 menit", 30 to "30 menit", 60 to "60 menit")
                                 .forEach { (mins, label) ->
                                     DropdownMenuItem(
-                                        text = { Text(label) },
+                                        text = { Text(label, color = TextPrimary) },
                                         onClick = {
                                             showTimerMenu = false
                                             onSetSleepTimer(mins)
@@ -306,7 +312,7 @@ fun NowPlayingScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Text("Wind-Down Malam", modifier = Modifier.weight(1f))
+                                        Text("Wind-Down Malam", color = TextPrimary, modifier = Modifier.weight(1f))
                                         Switch(
                                             checked = windDownEnabled,
                                             onCheckedChange = onToggleWindDown
@@ -314,6 +320,104 @@ fun NowPlayingScreen(
                                     }
                                 },
                                 onClick = { onToggleWindDown(!windDownEnabled) }
+                            )
+                        }
+                    }
+
+                    Box {
+                        LiquidGlassIconButton(
+                            onClick = { showMoreMenu = true },
+                            size = 44.dp,
+                            active = playbackState.pomodoro.isActive,
+                            modifier = Modifier.testTag("now_playing_more_menu")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Opsi pemutar lainnya",
+                                tint = if (playbackState.pomodoro.isActive) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    TextPrimary
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false },
+                            containerColor = SurfaceElevated.copy(alpha = 0.96f)
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (playbackState.pomodoro.isActive) {
+                                            "Fokus Pomodoro (Aktif)"
+                                        } else {
+                                            "Mode Fokus Pomodoro"
+                                        },
+                                        color = if (playbackState.pomodoro.isActive) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            TextPrimary
+                                        }
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = KyoutifyIcons.TimerFocus,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onOpenPomodoro()
+                                },
+                                modifier = Modifier.testTag("now_playing_pomodoro_button")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Mode Berkendara", color = TextPrimary) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = KyoutifyIcons.DirectionsCar,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onOpenCarMode()
+                                },
+                                modifier = Modifier.testTag("now_playing_car_mode_button")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Lab Efek Audio Instan", color = TextPrimary) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = KyoutifyIcons.SpatialWave,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.tertiary
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    showAudioLabSheet = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Detail Teknis Audio", color = TextPrimary) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Album,
+                                        contentDescription = null,
+                                        tint = TextSecondary
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    showAudioTechDialog = true
+                                }
                             )
                         }
                     }
@@ -355,12 +459,26 @@ fun NowPlayingScreen(
                         onClick = { screenDimmerAlpha = 0f }
                     )
                 }
+                val abStart = playbackState.abLoopStartMs
+                val abEnd = playbackState.abLoopEndMs
+                if (abStart != null) {
+                    val abText = if (abEnd != null) {
+                        "Loop A-B: ${formatDuration(abStart)}–${formatDuration(abEnd)} • Hapus"
+                    } else {
+                        "Titik A: ${formatDuration(abStart)} • Ketuk A-B untuk B"
+                    }
+                    StatusPillBadge(
+                        text = abText,
+                        onClick = onClearAbLoop
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
 
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
                 val availableWidth = maxWidth
+                val availableHeight = maxHeight
                 val isWide = availableWidth >= 700.dp
 
                 val artworkGestureModifier = Modifier.pointerInput(track.id, playbackState.durationMs, playbackState.positionMs) {
@@ -387,6 +505,7 @@ fun NowPlayingScreen(
                 }
 
                 if (isWide) {
+                    val wideDiscSize = (availableHeight - 76.dp).coerceIn(180.dp, 300.dp)
                     Row(
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -410,10 +529,10 @@ fun NowPlayingScreen(
                                     VinylDiscArtwork(
                                         track = track,
                                         isPlaying = playbackState.isPlaying,
-                                        discSize = 300.dp
+                                        discSize = wideDiscSize
                                     )
                                 } else {
-                                    CoverArtHero(track = track, maxArtSize = 280.dp)
+                                    CoverArtHero(track = track, maxArtSize = (wideDiscSize - 16.dp).coerceAtLeast(160.dp))
                                 }
                                 gestureSeekDeltaMs?.let { delta ->
                                     SeekGestureHudOverlay(
@@ -464,7 +583,10 @@ fun NowPlayingScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                val heroSize = (availableWidth - 40.dp).coerceAtMost(284.dp)
+                                val heroSize = minOf(
+                                    availableWidth - 40.dp,
+                                    (availableHeight - 74.dp).coerceAtLeast(148.dp)
+                                ).coerceIn(148.dp, 284.dp)
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
@@ -481,7 +603,7 @@ fun NowPlayingScreen(
                                     } else {
                                         CoverArtHero(
                                             track = track,
-                                            maxArtSize = (heroSize - 16.dp).coerceAtLeast(180.dp)
+                                            maxArtSize = (heroSize - 16.dp).coerceAtLeast(140.dp)
                                         )
                                     }
                                     gestureSeekDeltaMs?.let { delta ->
@@ -546,74 +668,117 @@ fun NowPlayingScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (track.isHiRes) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-                        } else {
-                            SurfaceCard
-                        },
-                        border = BorderStroke(0.5.dp, SoftOutlineVariant),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showAudioTechDialog = true }
-                            .testTag("audio_tech_badge")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = track.compactAudioBadge ?: "Info Audio Lokal",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMonoFamily
-                            ),
-                            color = if (track.isHiRes) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
+                        LiquidGlassPill(
+                            selected = track.isHiRes,
+                            onClick = { showAudioTechDialog = true },
+                            cornerRadius = 10.dp,
+                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                            modifier = Modifier.testTag("audio_tech_badge")
+                        ) {
+                            Text(
+                                text = track.compactAudioBadge ?: "Info Audio Lokal",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFamily
+                                ),
+                                color = if (track.isHiRes) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    TextSecondary
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (activeAudioLabPreset != AudioLabPreset.NORMAL) {
+                            LiquidGlassPill(
+                                selected = true,
+                                onClick = { showAudioLabSheet = true },
+                                accentColor = MaterialTheme.colorScheme.secondary,
+                                cornerRadius = 10.dp,
+                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                modifier = Modifier.testTag("now_playing_active_lab_badge")
+                            ) {
+                                Text(
+                                    text = "LAB: ${activeAudioLabPreset.displayName}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFamily
+                                    ),
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
 
-                IconButton(
-                    onClick = onToggleManualBookmark,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("now_playing_bookmark")
-                ) {
-                    val hasBookmark = track.bookmarkPositionMs > 5_000L
-                    Icon(
-                        imageVector = if (hasBookmark) KyoutifyIcons.BookmarkFilled else KyoutifyIcons.BookmarkOutline,
-                        contentDescription = "Simpan / hapus bookmark posisi",
-                        tint = if (hasBookmark) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                if (!track.isOnline) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val hasBookmark = track.bookmarkPositionMs > 5_000L
+                        LiquidGlassIconButton(
+                            onClick = onToggleManualBookmark,
+                            size = 42.dp,
+                            active = hasBookmark,
+                            tintColor = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.testTag("now_playing_bookmark")
+                        ) {
+                            Icon(
+                                imageVector = if (hasBookmark) KyoutifyIcons.BookmarkFilled else KyoutifyIcons.BookmarkOutline,
+                                contentDescription = "Simpan / hapus bookmark posisi",
+                                tint = if (hasBookmark) MaterialTheme.colorScheme.tertiary else TextSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
 
-                IconButton(
-                    onClick = onToggleFavorite,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("now_playing_favorite")
-                ) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = if (isFavorite) "Hapus dari disukai" else "Sukai lagu",
-                        tint = if (isFavorite) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                        LiquidGlassIconButton(
+                            onClick = onToggleFavorite,
+                            size = 42.dp,
+                            active = isFavorite,
+                            tintColor = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.testTag("now_playing_favorite")
+                        ) {
+                            Icon(
+                                imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = if (isFavorite) "Hapus dari disukai" else "Sukai lagu",
+                                tint = if (isFavorite) MaterialTheme.colorScheme.secondary else TextSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
 
-                IconButton(
-                    onClick = { onAddToPlaylist(track) },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("now_playing_add_playlist")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                        contentDescription = "Tambah ke playlist",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                        LiquidGlassIconButton(
+                            onClick = { onAddToPlaylist(track) },
+                            size = 42.dp,
+                            modifier = Modifier.testTag("now_playing_add_playlist")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                contentDescription = "Tambah ke playlist",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                } else {
+                    LiquidGlassPill(
+                        selected = true,
+                        onClick = {},
+                        enabled = false,
+                        accentColor = MaterialTheme.colorScheme.secondary,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Streaming",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextPrimary
+                        )
+                    }
                 }
             }
 
@@ -665,18 +830,111 @@ fun NowPlayingScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Quick Pro Strip: Lab DSP, +/-10s, A-B Loop, Karaoke Sing, Speed, Song Radio
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                item {
+                    val labActive = activeAudioLabPreset != AudioLabPreset.NORMAL
+                    ProControlPill(
+                        label = if (labActive) activeAudioLabPreset.displayName else "Lab DSP",
+                        icon = KyoutifyIcons.SpatialWave,
+                        active = labActive,
+                        onClick = { showAudioLabSheet = true },
+                        testTag = "pro_audio_lab_button"
+                    )
+                }
+                item {
+                    ProControlPill(
+                        label = "-10d",
+                        active = false,
+                        onClick = { onSeekByDelta(-10_000L) },
+                        testTag = "pro_seek_back_10"
+                    )
+                }
+                item {
+                    ProControlPill(
+                        label = "+10d",
+                        active = false,
+                        onClick = { onSeekByDelta(10_000L) },
+                        testTag = "pro_seek_forward_10"
+                    )
+                }
+                item {
+                    val abActive = playbackState.abLoopStartMs != null
+                    val abLabel = when {
+                        playbackState.abLoopStartMs == null -> "Loop A-B"
+                        playbackState.abLoopEndMs == null -> "Set B"
+                        else -> "A-B Aktif"
+                    }
+                    ProControlPill(
+                        label = abLabel,
+                        active = abActive,
+                        onClick = onToggleAbLoop,
+                        testTag = "pro_ab_loop_button"
+                    )
+                }
+                item {
+                    val karaokeOn = vocalReductionAmount > 0.1f
+                    ProControlPill(
+                        label = if (karaokeOn) "Karaoke On" else "Sing",
+                        icon = KyoutifyIcons.KaraokeMic,
+                        active = karaokeOn,
+                        onClick = {
+                            onToggleKaraoke()
+                            onFeedback(
+                                if (karaokeOn) "Mode Karaoke Sing dimatikan"
+                                else "Mode Karaoke Sing aktif (vokal diredam)"
+                            )
+                        },
+                        testTag = "pro_karaoke_button"
+                    )
+                }
+                item {
+                    val speedLabel = if (kotlin.math.abs(playbackSpeed - 1.0f) < 0.02f) {
+                        "1.0x"
+                    } else {
+                        "${"%.2f".format(playbackSpeed).trimEnd('0').trimEnd('.')}x"
+                    }
+                    ProControlPill(
+                        label = speedLabel,
+                        active = kotlin.math.abs(playbackSpeed - 1.0f) >= 0.02f,
+                        onClick = onCycleSpeed,
+                        testTag = "pro_speed_button"
+                    )
+                }
+                if (!track.isOnline) {
+                    item {
+                        ProControlPill(
+                            label = "Radio",
+                            icon = KyoutifyIcons.RadioWave,
+                            active = false,
+                            onClick = {
+                                onStartRadio(track)
+                                onFeedback("Memutar Radio Lagu berdasarkan \"${track.title}\"")
+                            },
+                            testTag = "pro_song_radio_button"
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
+                LiquidGlassIconButton(
                     onClick = onToggleShuffle,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("now_playing_shuffle")
+                    size = 46.dp,
+                    active = playbackState.shuffleEnabled,
+                    modifier = Modifier.testTag("now_playing_shuffle")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Shuffle,
@@ -684,62 +942,59 @@ fun NowPlayingScreen(
                         tint = if (playbackState.shuffleEnabled) {
                             MaterialTheme.colorScheme.primary
                         } else {
-                            TextMuted
-                        }
+                            TextSecondary
+                        },
+                        modifier = Modifier.size(22.dp)
                     )
                 }
 
-                IconButton(
+                LiquidGlassIconButton(
                     onClick = onSkipPrevious,
-                    modifier = Modifier
-                        .size(52.dp)
-                        .testTag("now_playing_prev")
+                    size = 54.dp,
+                    modifier = Modifier.testTag("now_playing_prev")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = "Lagu sebelumnya",
-                        modifier = Modifier.size(32.dp)
+                        tint = TextPrimary,
+                        modifier = Modifier.size(30.dp)
                     )
                 }
 
-                Surface(
+                LiquidGlassIconButton(
+                    onClick = onTogglePlayPause,
+                    size = 68.dp,
                     shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shadowElevation = 6.dp
+                    active = true,
+                    tintColor = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("now_playing_play_pause")
                 ) {
-                    IconButton(
-                        onClick = onTogglePlayPause,
-                        modifier = Modifier
-                            .size(66.dp)
-                            .testTag("now_playing_play_pause")
-                    ) {
-                        Icon(
-                            imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (playbackState.isPlaying) "Jeda" else "Putar",
-                            modifier = Modifier.size(34.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (playbackState.isPlaying) "Jeda" else "Putar",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(36.dp)
+                    )
                 }
 
-                IconButton(
+                LiquidGlassIconButton(
                     onClick = onSkipNext,
-                    modifier = Modifier
-                        .size(52.dp)
-                        .testTag("now_playing_next")
+                    size = 54.dp,
+                    modifier = Modifier.testTag("now_playing_next")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Lagu berikutnya",
-                        modifier = Modifier.size(32.dp)
+                        tint = TextPrimary,
+                        modifier = Modifier.size(30.dp)
                     )
                 }
 
-                IconButton(
+                LiquidGlassIconButton(
                     onClick = onCycleRepeat,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("now_playing_repeat")
+                    size = 46.dp,
+                    active = playbackState.repeatMode != Player.REPEAT_MODE_OFF,
+                    modifier = Modifier.testTag("now_playing_repeat")
                 ) {
                     Icon(
                         imageVector = if (playbackState.repeatMode == Player.REPEAT_MODE_ONE) {
@@ -751,8 +1006,9 @@ fun NowPlayingScreen(
                         tint = if (playbackState.repeatMode != Player.REPEAT_MODE_OFF) {
                             MaterialTheme.colorScheme.primary
                         } else {
-                            TextMuted
-                        }
+                            TextSecondary
+                        },
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
@@ -763,30 +1019,47 @@ fun NowPlayingScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                LiquidGlassButton(
                     onClick = { showQueueSheet = true },
+                    prominent = false,
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("now_playing_queue_button"),
-                    border = BorderStroke(1.dp, SoftOutlineVariant)
+                        .testTag("now_playing_queue_button")
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Antrean (${playbackState.queue.size})")
+                    Text(
+                        text = "Antrean (${playbackState.queue.size})",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
-                FilledTonalButton(
+                LiquidGlassButton(
                     onClick = {
                         onCollapse()
                         onOpenMixer()
                     },
+                    prominent = true,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("now_playing_mixer_button")
                 ) {
-                    Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        Icons.Rounded.Tune,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Mixer & EQ")
+                    Text(
+                        text = "Mixer & EQ",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
@@ -816,12 +1089,13 @@ fun NowPlayingScreen(
                     .background(Color.Black.copy(alpha = screenDimmerAlpha))
             )
         }
+        }
     }
 
     if (showQueueSheet) {
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
-            containerColor = SurfaceElevated
+            containerColor = SurfaceElevated.copy(alpha = 0.96f)
         ) {
             Column(
                 modifier = Modifier
@@ -831,12 +1105,13 @@ fun NowPlayingScreen(
             ) {
                 Text(
                     text = "Antrean Putar Cerdas",
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary
                 )
                 Text(
                     text = "Atur urutan lagu atau hapus dari antrean",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = TextSecondary
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 LazyColumn(
@@ -845,24 +1120,19 @@ fun NowPlayingScreen(
                 ) {
                     itemsIndexed(playbackState.queue, key = { idx, item -> "${item.id}_$idx" }) { index, item ->
                         val active = index == playbackState.currentIndex
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    onJumpToQueueIndex(index)
-                                    showQueueSheet = false
-                                },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (active) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                            } else {
-                                SurfaceCard
+                        LiquidGlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            elevated = active,
+                            onClick = {
+                                onJumpToQueueIndex(index)
+                                showQueueSheet = false
                             }
                         ) {
                             Row(
                                 modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
                                     imageVector = KyoutifyIcons.DragHandle,
@@ -870,64 +1140,63 @@ fun NowPlayingScreen(
                                     tint = TextMuted,
                                     modifier = Modifier.size(18.dp)
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
                                 KyoutifyAlbumArt(
                                     artworkUri = item.artworkUri,
                                     contentDescription = null,
                                     size = 40.dp,
                                     shape = RoundedCornerShape(10.dp)
                                 )
-                                Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = item.title,
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        color = if (active) MaterialTheme.colorScheme.primary else TextPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "${item.artist} • ${formatDuration(item.durationMs)}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = TextSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 if (index > 0) {
-                                    IconButton(
+                                    LiquidGlassIconButton(
                                         onClick = { onMoveQueueItem(index, index - 1) },
-                                        modifier = Modifier.size(34.dp)
+                                        size = 36.dp
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.ArrowUpward,
                                             contentDescription = "Naikkan urutan",
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 }
                                 if (index < playbackState.queue.lastIndex) {
-                                    IconButton(
+                                    LiquidGlassIconButton(
                                         onClick = { onMoveQueueItem(index, index + 1) },
-                                        modifier = Modifier.size(34.dp)
+                                        size = 36.dp
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.ArrowDownward,
                                             contentDescription = "Turunkan urutan",
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 }
                                 if (!active) {
-                                    IconButton(
+                                    LiquidGlassIconButton(
                                         onClick = { onRemoveFromQueue(index) },
-                                        modifier = Modifier.size(34.dp)
+                                        size = 36.dp,
+                                        tintColor = MaterialTheme.colorScheme.error
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
                                             contentDescription = "Hapus dari antrean",
                                             tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 }
@@ -946,6 +1215,84 @@ fun NowPlayingScreen(
         )
     }
 
+    if (showAudioLabSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showAudioLabSheet = false },
+            containerColor = SurfaceElevated.copy(alpha = 0.96f)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Lab Efek Audio Instan",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary
+                )
+                Text(
+                    text = "Ubah suasana suara real-time untuk \"${track.title}\"",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                AudioLabPreset.entries.filter { it != AudioLabPreset.CUSTOM }.forEach { preset ->
+                    val selected = activeAudioLabPreset == preset
+                    LiquidGlassCard(
+                        shape = RoundedCornerShape(16.dp),
+                        tintColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                        elevated = selected,
+                        onClick = {
+                            onSelectAudioLabPreset(preset)
+                            showAudioLabSheet = false
+                            onFeedback("Lab Audio: ${preset.displayName}")
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_lab_preset_${preset.name.lowercase()}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = preset.displayName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else TextPrimary
+                                )
+                                Text(
+                                    text = preset.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                            if (selected) {
+                                Text(
+                                    text = "AKTIF",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+                LiquidGlassButton(
+                    onClick = {
+                        showAudioLabSheet = false
+                        onCollapse()
+                        onOpenMixer()
+                    },
+                    prominent = false,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Atur Slider Reverb, 8D & Vinyl di Mixer", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+
     lyricCardStartLine?.let { startIdx ->
         LyricCardExportSheet(
             track = track,
@@ -962,23 +1309,61 @@ private fun StatusPillBadge(
     text: String,
     onClick: (() -> Unit)? = null
 ) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-        modifier = if (onClick != null) {
-            Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onClick)
-        } else {
-            Modifier
-        }
+    LiquidGlassPill(
+        selected = true,
+        onClick = { onClick?.invoke() },
+        enabled = onClick != null,
+        cornerRadius = 12.dp,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            color = TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun ProControlPill(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    LiquidGlassPill(
+        selected = active,
+        onClick = onClick,
+        accentColor = primary,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag(testTag)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (active) primary else TextSecondary,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
+                color = if (active) primary else TextPrimary,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
     }
 }
 
@@ -989,10 +1374,9 @@ private fun SeekGestureHudOverlay(
 ) {
     val sign = if (deltaMs >= 0) "+" else "-"
     val absSecs = abs(deltaMs) / 1000L
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = BgDeep.copy(alpha = 0.85f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+    LiquidGlassBox(
+        shape = RoundedCornerShape(18.dp),
+        elevated = true
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
@@ -1006,7 +1390,7 @@ private fun SeekGestureHudOverlay(
             Text(
                 text = "Ke ${formatDuration(targetPosMs)}",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface
+                color = TextPrimary
             )
         }
     }
@@ -1017,12 +1401,9 @@ private fun CoverArtHero(
     track: Track,
     maxArtSize: Dp
 ) {
-    Surface(
+    LiquidGlassBox(
         shape = RoundedCornerShape(28.dp),
-        tonalElevation = 8.dp,
-        shadowElevation = 12.dp,
-        border = BorderStroke(1.dp, SoftOutlineVariant),
-        color = SurfaceCard
+        elevated = true
     ) {
         KyoutifyAlbumArt(
             artworkUri = track.artworkUri,
@@ -1033,6 +1414,7 @@ private fun CoverArtHero(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SyncedLyricsPanel(
     track: Track,
@@ -1059,11 +1441,10 @@ private fun SyncedLyricsPanel(
         }
     }
 
-    Surface(
+    LiquidGlassBox(
         modifier = Modifier.fillMaxSize(),
         shape = RoundedCornerShape(24.dp),
-        color = SurfaceCard.copy(alpha = 0.65f),
-        border = BorderStroke(0.5.dp, SoftOutlineVariant)
+        elevated = false
     ) {
         if (lyrics.lines.isEmpty()) {
             Column(
@@ -1073,35 +1454,39 @@ private fun SyncedLyricsPanel(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Surface(
+                LiquidGlassBox(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                    elevated = true,
                     modifier = Modifier.size(64.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Lyrics,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(16.dp)
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(30.dp)
                     )
                 }
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = "Lirik belum tersedia",
                     style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Unduh otomatis lirik tersinkron, impor file .lrc / ELRC, atau tulis lirik untuk \"${track.title}\".",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = TextSecondary,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(18.dp))
-                FilledTonalButton(
+                LiquidGlassButton(
                     onClick = onAutoFetchLyrics,
                     enabled = !isFetchingRemote,
+                    prominent = true,
                     modifier = Modifier.testTag("auto_fetch_lyrics_empty_button")
                 ) {
                     Icon(KyoutifyIcons.CloudFetch, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1110,12 +1495,18 @@ private fun SyncedLyricsPanel(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = onImportLrcFile) {
+                    LiquidGlassButton(
+                        onClick = onImportLrcFile,
+                        prominent = false
+                    ) {
                         Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Impor .lrc")
                     }
-                    FilledTonalButton(onClick = onEditLyrics) {
+                    LiquidGlassButton(
+                        onClick = onEditLyrics,
+                        prominent = false
+                    ) {
                         Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Tulis Lirik")
@@ -1127,7 +1518,7 @@ private fun SyncedLyricsPanel(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1151,56 +1542,58 @@ private fun SyncedLyricsPanel(
                         modifier = Modifier.weight(1f)
                     )
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         if (lyrics.hasDualLanguage) {
-                            IconButton(
+                            LiquidGlassIconButton(
                                 onClick = onToggleDualLanguage,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .testTag("toggle_dual_language_button")
+                                size = 36.dp,
+                                active = showDualLanguage,
+                                modifier = Modifier.testTag("toggle_dual_language_button")
                             ) {
                                 Icon(
                                     imageVector = KyoutifyIcons.TranslateDual,
                                     contentDescription = "Tampilkan/sembunyikan terjemahan",
-                                    tint = if (showDualLanguage) MaterialTheme.colorScheme.primary else TextMuted,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = if (showDualLanguage) MaterialTheme.colorScheme.primary else TextSecondary,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
-                        IconButton(
+                        LiquidGlassIconButton(
                             onClick = { onOpenLyricCard(activeLineIndex.coerceAtLeast(0)) },
-                            modifier = Modifier
-                                .size(36.dp)
-                                .testTag("open_lyric_card_button")
+                            size = 36.dp,
+                            modifier = Modifier.testTag("open_lyric_card_button")
                         ) {
                             Icon(
                                 imageVector = KyoutifyIcons.ShareCard,
                                 contentDescription = "Ekspor kartu lirik",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                                tint = TextSecondary,
+                                modifier = Modifier.size(17.dp)
                             )
                         }
-                        IconButton(
+                        LiquidGlassIconButton(
                             onClick = onAutoFetchLyrics,
                             enabled = !isFetchingRemote,
-                            modifier = Modifier.size(36.dp)
+                            size = 36.dp
                         ) {
                             Icon(
                                 imageVector = KyoutifyIcons.CloudFetch,
                                 contentDescription = "Muat ulang lirik online",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                                tint = TextSecondary,
+                                modifier = Modifier.size(17.dp)
                             )
                         }
-                        IconButton(
+                        LiquidGlassIconButton(
                             onClick = onEditLyrics,
-                            modifier = Modifier.size(36.dp)
+                            size = 36.dp
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Edit,
                                 contentDescription = "Ubah lirik",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                                tint = TextSecondary,
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                     }
@@ -1208,59 +1601,66 @@ private fun SyncedLyricsPanel(
 
                 // Real-time Lyric Sync Offset Quick Bar (+/- 0.5 detik)
                 if (lyrics.isSynced) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = "Sinkron:",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = TextSecondary,
+                            modifier = Modifier.align(Alignment.CenterVertically)
                         )
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = SurfaceElevated,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onAdjustOffset(-500L, false) }
-                                .testTag("lyric_offset_minus")
+                        LiquidGlassPill(
+                            selected = false,
+                            onClick = { onAdjustOffset(-500L, false) },
+                            cornerRadius = 10.dp,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                            modifier = Modifier.testTag("lyric_offset_minus")
                         ) {
                             Text(
                                 text = "-0,5d",
                                 style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                color = TextPrimary
                             )
                         }
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = SurfaceElevated,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onAdjustOffset(500L, false) }
-                                .testTag("lyric_offset_plus")
+                        LiquidGlassPill(
+                            selected = false,
+                            onClick = { onAdjustOffset(500L, false) },
+                            cornerRadius = 10.dp,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                            modifier = Modifier.testTag("lyric_offset_plus")
                         ) {
                             Text(
                                 text = "+0,5d",
                                 style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                color = TextPrimary
                             )
                         }
                         val offsetSec = lyrics.userOffsetMs / 1000f
                         Text(
                             text = "%+.1fd".format(offsetSec),
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                            color = if (lyrics.userOffsetMs != 0L) MaterialTheme.colorScheme.primary else TextMuted
+                            color = if (lyrics.userOffsetMs != 0L) MaterialTheme.colorScheme.primary else TextSecondary,
+                            modifier = Modifier.align(Alignment.CenterVertically)
                         )
                         if (lyrics.userOffsetMs != 0L) {
-                            TextButton(
+                            LiquidGlassPill(
+                                selected = true,
                                 onClick = { onAdjustOffset(0L, true) },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                modifier = Modifier.height(24.dp)
+                                cornerRadius = 10.dp,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
                             ) {
-                                Text("Reset", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    text = "Reset",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     }

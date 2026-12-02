@@ -59,6 +59,18 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
     private var activeTrackReplayGainDb: Float? = null
 
     @Volatile
+    private var vocalReductionAmount: Float = 0f
+
+    @Volatile
+    private var reverbAmount: Float = 0f
+
+    @Volatile
+    private var spatial8dAmount: Float = 0f
+
+    @Volatile
+    private var vinylWarmthAmount: Float = 0f
+
+    @Volatile
     var masterFadeGain: Float = 1.0f
 
     @Volatile
@@ -80,6 +92,24 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
     private val bassShelfR = BiquadFilter()
     private val windDownLpL = BiquadFilter()
     private val windDownLpR = BiquadFilter()
+    private val vinylLpL = BiquadFilter()
+    private val vinylLpR = BiquadFilter()
+
+    // 8D Spatial Orbit LFO state (~0.18 Hz)
+    private var spatialOrbitPhase = 0.0
+
+    // Lightweight stereo feedback delay network for Reverb
+    private var reverbConfiguredSampleRate = 0
+    private var reverbDelaysL: Array<DoubleArray> = emptyArray()
+    private var reverbDelaysR: Array<DoubleArray> = emptyArray()
+    private var reverbPosL = IntArray(4)
+    private var reverbPosR = IntArray(4)
+    private val reverbDampL = DoubleArray(4)
+    private val reverbDampR = DoubleArray(4)
+
+    // Vinyl warmth gentle PRNG crackle state
+    private var vinylRng = 0x5EED1234
+    private var crackleEnv = 0.0
 
     // Auto-level RMS tracker (targets ~0.18 RMS)
     private var rmsEnvelope = 0.18
@@ -112,7 +142,11 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
         virtualizerStrength: Int,
         autoLevelEnabled: Boolean,
         replayGainEnabled: Boolean = this.replayGainEnabled,
-        replayGainPreampDb: Float = this.replayGainPreampDb
+        replayGainPreampDb: Float = this.replayGainPreampDb,
+        vocalReductionAmount: Float = this.vocalReductionAmount,
+        reverbAmount: Float = this.reverbAmount,
+        spatial8dAmount: Float = this.spatial8dAmount,
+        vinylWarmthAmount: Float = this.vinylWarmthAmount
     ) {
         this.eqEnabled = eqEnabled
         this.bandCenterFreqsHz = bandCenterFreqsHz
@@ -125,6 +159,10 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
         this.autoLevelEnabled = autoLevelEnabled
         this.replayGainEnabled = replayGainEnabled
         this.replayGainPreampDb = replayGainPreampDb.coerceIn(-12f, 12f)
+        this.vocalReductionAmount = vocalReductionAmount.coerceIn(0f, 1f)
+        this.reverbAmount = reverbAmount.coerceIn(0f, 1f)
+        this.spatial8dAmount = spatial8dAmount.coerceIn(0f, 1f)
+        this.vinylWarmthAmount = vinylWarmthAmount.coerceIn(0f, 1f)
         this.coeffsDirty = true
     }
 
@@ -141,8 +179,23 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
         if (!supportedEncoding || !supportedChannels) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
+        ensureReverbBuffers(inputAudioFormat.sampleRate.takeIf { it > 0 } ?: 44100)
         coeffsDirty = true
         return inputAudioFormat
+    }
+
+    private fun ensureReverbBuffers(sampleRate: Int) {
+        val sr = sampleRate.coerceIn(8000, 192000)
+        if (reverbConfiguredSampleRate == sr && reverbDelaysL.size == 4) return
+        reverbConfiguredSampleRate = sr
+        val tapsMsL = intArrayOf(23, 37, 53, 79)
+        val tapsMsR = intArrayOf(29, 43, 61, 89)
+        reverbDelaysL = Array(4) { i -> DoubleArray(((sr * tapsMsL[i]) / 1000).coerceAtLeast(32)) }
+        reverbDelaysR = Array(4) { i -> DoubleArray(((sr * tapsMsR[i]) / 1000).coerceAtLeast(32)) }
+        reverbPosL.fill(0)
+        reverbPosR.fill(0)
+        reverbDampL.fill(0.0)
+        reverbDampR.fill(0.0)
     }
 
     override fun onFlush() {
@@ -152,6 +205,15 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
         bassShelfR.resetState()
         windDownLpL.resetState()
         windDownLpR.resetState()
+        vinylLpL.resetState()
+        vinylLpR.resetState()
+        reverbDelaysL.forEach { it.fill(0.0) }
+        reverbDelaysR.forEach { it.fill(0.0) }
+        reverbPosL.fill(0)
+        reverbPosR.fill(0)
+        reverbDampL.fill(0.0)
+        reverbDampR.fill(0.0)
+        crackleEnv = 0.0
         rmsEnvelope = 0.18
         currentAgcGain = 1.0
         fftRing.fill(0.0)
@@ -166,6 +228,14 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
         bassShelfR.resetState()
         windDownLpL.resetState()
         windDownLpR.resetState()
+        vinylLpL.resetState()
+        vinylLpR.resetState()
+        reverbDelaysL.forEach { it.fill(0.0) }
+        reverbDelaysR.forEach { it.fill(0.0) }
+        reverbDampL.fill(0.0)
+        reverbDampR.fill(0.0)
+        crackleEnv = 0.0
+        spatialOrbitPhase = 0.0
         fftRing.fill(0.0)
         smoothedBars.fill(0f)
         _visualizerBars.value = List(bandCount) { 0f }
@@ -205,6 +275,16 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
             windDownLpL.disable()
             windDownLpR.disable()
         }
+
+        val vinyl = vinylWarmthAmount.coerceIn(0f, 1f).toDouble()
+        if (vinyl > 0.02) {
+            val vinylCutoff = (14500.0 * (4200.0 / 14500.0).pow(vinyl)).coerceIn(2200.0, sampleRate * 0.45)
+            vinylLpL.configureLowPass(sampleRate, vinylCutoff, q = 0.65)
+            vinylLpR.configureLowPass(sampleRate, vinylCutoff, q = 0.65)
+        } else {
+            vinylLpL.disable()
+            vinylLpR.disable()
+        }
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -232,7 +312,22 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
         val applyEq = eqEnabled && bandLevelsMb.any { it != 0 }
         val applyBass = bassBoostStrength > 0
         val applyWindDown = windDownAmount > 0.02f
-        val applyWidener = channels == 2 && !monoMode && virtualizerStrength > 0
+        val revAmt = reverbAmount.coerceIn(0f, 1f).toDouble()
+        val applyReverb = revAmt > 0.02
+        if (applyReverb) ensureReverbBuffers(sampleRate)
+        val spatialAmt = spatial8dAmount.coerceIn(0f, 1f).toDouble()
+        val applySpatial8d = channels == 2 && !monoMode && spatialAmt > 0.02
+        val spatialStep = (2.0 * PI * 0.18) / sampleRate.toDouble()
+        val vinylAmt = vinylWarmthAmount.coerceIn(0f, 1f).toDouble()
+        val applyVinyl = vinylAmt > 0.02
+
+        val vocalAtten = if (channels == 2 && !monoMode && vocalReductionAmount > 0.02f) {
+            (1.0 - 0.88 * vocalReductionAmount.coerceIn(0f, 1f).toDouble())
+        } else {
+            1.0
+        }
+        val effectiveWidth = widthBoost + spatialAmt * 0.35
+        val applyMidSide = channels == 2 && !monoMode && (effectiveWidth > 0.01 || vocalAtten < 0.99)
 
         val outBuffer = replaceOutputBuffer(remaining)
         var framesProcessed = 0
@@ -257,11 +352,31 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
                         l = windDownLpL.process(l)
                         r = windDownLpR.process(r)
                     }
-                    if (applyWidener) {
-                        val mid = (l + r) * 0.5
-                        val side = (l - r) * 0.5 * (1.0 + widthBoost)
+                    if (applyVinyl) {
+                        val crackle = nextVinylCrackle(vinylAmt)
+                        l = applyVinylWarmthSample(vinylLpL.process(l), vinylAmt, crackle)
+                        r = applyVinylWarmthSample(vinylLpR.process(r), vinylAmt, -crackle * 0.65)
+                    }
+                    if (applyMidSide) {
+                        val mid = (l + r) * 0.5 * vocalAtten
+                        val side = (l - r) * 0.5 * (1.0 + effectiveWidth)
                         l = mid + side
                         r = mid - side
+                    }
+                    if (applySpatial8d) {
+                        val orbit = sin(spatialOrbitPhase)
+                        spatialOrbitPhase += spatialStep
+                        if (spatialOrbitPhase >= 2.0 * PI) spatialOrbitPhase -= 2.0 * PI
+                        val panAngle = (orbit + 1.0) * (PI * 0.25)
+                        val orbitL = (cos(panAngle) * 1.15).coerceAtLeast(0.32)
+                        val orbitR = (sin(panAngle) * 1.15).coerceAtLeast(0.32)
+                        l *= (1.0 - spatialAmt) + spatialAmt * orbitL
+                        r *= (1.0 - spatialAmt) + spatialAmt * orbitR
+                    }
+                    if (applyReverb) {
+                        val (rl, rr) = processStereoReverb(l, r, revAmt)
+                        l = rl
+                        r = rr
                     }
                     if (monoMode) {
                         val m = (l + r) * 0.5
@@ -290,6 +405,13 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
                     }
                     if (applyBass) s = bassShelfL.process(s)
                     if (applyWindDown) s = windDownLpL.process(s)
+                    if (applyVinyl) {
+                        s = applyVinylWarmthSample(vinylLpL.process(s), vinylAmt, nextVinylCrackle(vinylAmt))
+                    }
+                    if (applyReverb) {
+                        val (rl, rr) = processStereoReverb(s, s, revAmt)
+                        s = (rl + rr) * 0.5
+                    }
                     val agc = if (agcOn) computeAgcGain(s * s) else 1.0
                     val outS = softLimitNormalized(s * preampGain * agc)
                     outBuffer.putFloat(outS.toFloat())
@@ -318,11 +440,31 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
                         l = windDownLpL.process(l)
                         r = windDownLpR.process(r)
                     }
-                    if (applyWidener) {
-                        val mid = (l + r) * 0.5
-                        val side = (l - r) * 0.5 * (1.0 + widthBoost)
+                    if (applyVinyl) {
+                        val crackle = nextVinylCrackle(vinylAmt)
+                        l = applyVinylWarmthSample(vinylLpL.process(l), vinylAmt, crackle)
+                        r = applyVinylWarmthSample(vinylLpR.process(r), vinylAmt, -crackle * 0.65)
+                    }
+                    if (applyMidSide) {
+                        val mid = (l + r) * 0.5 * vocalAtten
+                        val side = (l - r) * 0.5 * (1.0 + effectiveWidth)
                         l = mid + side
                         r = mid - side
+                    }
+                    if (applySpatial8d) {
+                        val orbit = sin(spatialOrbitPhase)
+                        spatialOrbitPhase += spatialStep
+                        if (spatialOrbitPhase >= 2.0 * PI) spatialOrbitPhase -= 2.0 * PI
+                        val panAngle = (orbit + 1.0) * (PI * 0.25)
+                        val orbitL = (cos(panAngle) * 1.15).coerceAtLeast(0.32)
+                        val orbitR = (sin(panAngle) * 1.15).coerceAtLeast(0.32)
+                        l *= (1.0 - spatialAmt) + spatialAmt * orbitL
+                        r *= (1.0 - spatialAmt) + spatialAmt * orbitR
+                    }
+                    if (applyReverb) {
+                        val (rl, rr) = processStereoReverb(l, r, revAmt)
+                        l = rl
+                        r = rr
                     }
                     if (monoMode) {
                         val m = (l + r) * 0.5
@@ -358,6 +500,13 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
                     }
                     if (applyBass) s = bassShelfL.process(s)
                     if (applyWindDown) s = windDownLpL.process(s)
+                    if (applyVinyl) {
+                        s = applyVinylWarmthSample(vinylLpL.process(s), vinylAmt, nextVinylCrackle(vinylAmt))
+                    }
+                    if (applyReverb) {
+                        val (rl, rr) = processStereoReverb(s, s, revAmt)
+                        s = (rl + rr) * 0.5
+                    }
                     val agc = if (agcOn) computeAgcGain(s * s) else 1.0
                     val outS = softLimitNormalized(s * preampGain * agc)
                     outBuffer.putShort(
@@ -378,6 +527,64 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
             framesSinceFftPublish = 0
             computeAndPublishFrequencySpectrum(sampleRate.toDouble())
         }
+    }
+
+    private fun processStereoReverb(inL: Double, inR: Double, amount: Double): Pair<Double, Double> {
+        if (reverbDelaysL.size < 4 || reverbDelaysR.size < 4) return inL to inR
+        val feedback = (0.28 + 0.34 * amount).coerceAtMost(0.64)
+        val damp = 0.42
+        var wetL = 0.0
+        var wetR = 0.0
+
+        for (i in 0 until 4) {
+            val bufL = reverbDelaysL[i]
+            val posL = reverbPosL[i]
+            val dL = bufL[posL]
+            val filteredL = dL * (1.0 - damp) + reverbDampL[i] * damp
+            reverbDampL[i] = filteredL
+            wetL += filteredL
+            bufL[posL] = (inL * 0.45 + filteredL * feedback).coerceIn(-1.5, 1.5)
+            reverbPosL[i] = if (posL + 1 >= bufL.size) 0 else posL + 1
+
+            val bufR = reverbDelaysR[i]
+            val posR = reverbPosR[i]
+            val dR = bufR[posR]
+            val filteredR = dR * (1.0 - damp) + reverbDampR[i] * damp
+            reverbDampR[i] = filteredR
+            wetR += filteredR
+            bufR[posR] = (inR * 0.45 + filteredR * feedback).coerceIn(-1.5, 1.5)
+            reverbPosR[i] = if (posR + 1 >= bufR.size) 0 else posR + 1
+        }
+
+        wetL *= 0.25
+        wetR *= 0.25
+        val diffusedL = wetL * 0.78 + wetR * 0.22
+        val diffusedR = wetR * 0.78 + wetL * 0.22
+        val dryGain = 1.0 - 0.16 * amount
+        val wetGain = 0.56 * amount
+        return (inL * dryGain + diffusedL * wetGain) to (inR * dryGain + diffusedR * wetGain)
+    }
+
+    private fun nextVinylCrackle(vinylAmount: Double): Double {
+        if (vinylAmount < 0.15) return 0.0
+        var x = vinylRng
+        x = x xor (x shl 13)
+        x = x xor (x ushr 17)
+        x = x xor (x shl 5)
+        vinylRng = x
+        val norm = (x ushr 16) / 65535.0
+        if (norm > 0.99945) {
+            crackleEnv = ((norm - 0.99945) / 0.00055) * 0.018 * vinylAmount
+        } else {
+            crackleEnv *= 0.85
+        }
+        return crackleEnv
+    }
+
+    private fun applyVinylWarmthSample(sample: Double, vinylAmount: Double, crackle: Double): Double {
+        val drive = 1.0 + 0.55 * vinylAmount
+        val warm = tanh(sample * drive) / (1.0 + 0.25 * vinylAmount)
+        return sample * (1.0 - 0.65 * vinylAmount) + warm * (0.65 * vinylAmount) + crackle
     }
 
     private fun pushSampleToFft(sample: Double) {

@@ -343,6 +343,140 @@ object KyoutifyIcons {
         }
     }
 
+    val RadioWave: ImageVector by lazy {
+        simpleIcon("RadioWave") {
+            moveTo(3.24f, 6.15f)
+            curveTo(2.51f, 6.43f, 2f, 7.17f, 2f, 8f)
+            verticalLineToRelative(12f)
+            curveToRelative(0f, 1.1f, 0.89f, 2f, 2f, 2f)
+            horizontalLineToRelative(16f)
+            curveToRelative(1.11f, 0f, 2f, -0.9f, 2f, -2f)
+            verticalLineTo(8f)
+            curveToRelative(0f, -1.11f, -0.89f, -2f, -2f, -2f)
+            horizontalLineTo(8.3f)
+            lineToRelative(8.26f, -3.34f)
+            lineTo(15.88f, 1f)
+            lineTo(3.24f, 6.15f)
+            close()
+            moveTo(7f, 20f)
+            curveToRelative(-1.66f, 0f, -3f, -1.34f, -3f, -3f)
+            reflectiveCurveToRelative(1.34f, -3f, 3f, -3f)
+            reflectiveCurveToRelative(3f, 1.34f, 3f, 3f)
+            reflectiveCurveToRelative(-1.34f, 3f, -3f, 3f)
+            close()
+            moveTo(20f, 12f)
+            horizontalLineToRelative(-2f)
+            verticalLineToRelative(-2f)
+            horizontalLineToRelative(-2f)
+            verticalLineToRelative(2f)
+            horizontalLineTo(4f)
+            verticalLineTo(8f)
+            horizontalLineToRelative(16f)
+            verticalLineToRelative(4f)
+            close()
+        }
+    }
+
+    val KaraokeMic: ImageVector by lazy {
+        simpleIcon("KaraokeMic") {
+            moveTo(12f, 14f)
+            curveToRelative(1.66f, 0f, 3f, -1.34f, 3f, -3f)
+            verticalLineTo(5f)
+            curveToRelative(0f, -1.66f, -1.34f, -3f, -3f, -3f)
+            reflectiveCurveTo(9f, 3.34f, 9f, 5f)
+            verticalLineToRelative(6f)
+            curveToRelative(0f, 1.66f, 1.34f, 3f, 3f, 3f)
+            close()
+            moveTo(17.91f, 11f)
+            curveToRelative(-0.49f, 0f, -0.9f, 0.36f, -0.98f, 0.85f)
+            curveTo(16.52f, 14.2f, 14.47f, 16f, 12f, 16f)
+            reflectiveCurveToRelative(-4.52f, -1.8f, -4.93f, -4.15f)
+            curveToRelative(-0.08f, -0.49f, -0.49f, -0.85f, -0.98f, -0.85f)
+            curveToRelative(-0.61f, 0f, -1.09f, 0.54f, -1f, 1.14f)
+            curveToRelative(0.49f, 3f, 2.89f, 5.35f, 5.91f, 5.78f)
+            verticalLineTo(20f)
+            curveToRelative(0f, 0.55f, 0.45f, 1f, 1f, 1f)
+            reflectiveCurveToRelative(1f, -0.45f, 1f, -1f)
+            verticalLineToRelative(-2.08f)
+            curveToRelative(3.02f, -0.43f, 5.42f, -2.78f, 5.91f, -5.78f)
+            curveToRelative(0.1f, -0.6f, -0.39f, -1.14f, -1f, -1.14f)
+            close()
+        }
+    }
+
+    val SpatialWave: ImageVector by lazy {
+        simpleIcon("SpatialWave") {
+            moveTo(12f, 3f)
+            curveTo(7.03f, 3f, 3f, 7.03f, 3f, 12f)
+            verticalLineToRelative(7f)
+            curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
+            horizontalLineToRelative(3f)
+            verticalLineToRelative(-8f)
+            horizontalLineTo(5f)
+            verticalLineToRelative(-1f)
+            curveToRelative(0f, -3.87f, 3.13f, -7f, 7f, -7f)
+            reflectiveCurveToRelative(7f, 3.13f, 7f, 7f)
+            verticalLineToRelative(1f)
+            horizontalLineToRelative(-3f)
+            verticalLineToRelative(8f)
+            horizontalLineToRelative(3f)
+            curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2f)
+            verticalLineToRelative(-7f)
+            curveToRelative(0f, -4.97f, -4.03f, -9f, -9f, -9f)
+            close()
+        }
+    }
+
+    val VinylLab: ImageVector by lazy {
+        simpleIcon("VinylLab") {
+            moveTo(12f, 2f)
+            curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f)
+            reflectiveCurveToRelative(4.48f, 10f, 10f, 10f)
+            reflectiveCurveToRelative(10f, -4.48f, 10f, -10f)
+            reflectiveCurveTo(17.52f, 2f, 12f, 2f)
+            close()
+            moveTo(12f, 16.5f)
+            curveToRelative(-2.49f, 0f, -4.5f, -2.01f, -4.5f, -4.5f)
+            reflectiveCurveTo(9.51f, 7.5f, 12f, 7.5f)
+            reflectiveCurveToRelative(4.5f, 2.01f, 4.5f, 4.5f)
+            reflectiveCurveToRelative(-2.01f, 4.5f, -4.5f, 4.5f)
+            close()
+            moveTo(12f, 10.5f)
+            curveToRelative(-0.83f, 0f, -1.5f, 0.67f, -1.5f, 1.5f)
+            reflectiveCurveToRelative(0.67f, 1.5f, 1.5f, 1.5f)
+            reflectiveCurveToRelative(1.5f, -0.67f, 1.5f, -1.5f)
+            reflectiveCurveToRelative(-0.67f, -1.5f, -1.5f, -1.5f)
+            close()
+        }
+    }
+
+    val BlendOrbit: ImageVector by lazy {
+        simpleIcon("BlendOrbit") {
+            moveTo(9f, 6f)
+            curveToRelative(-3.31f, 0f, -6f, 2.69f, -6f, 6f)
+            reflectiveCurveToRelative(2.69f, 6f, 6f, 6f)
+            curveToRelative(1.13f, 0f, 2.18f, -0.32f, 3.08f, -0.87f)
+            curveToRelative(-0.69f, -0.96f, -1.08f, -2.14f, -1.08f, -3.41f)
+            curveToRelative(0f, -0.58f, 0.08f, -1.14f, 0.24f, -1.68f)
+            curveTo(10.67f, 11.41f, 10.17f, 10.75f, 9f, 10.75f)
+            curveToRelative(-1.24f, 0f, -2.25f, 1.01f, -2.25f, 2.25f)
+            reflectiveCurveTo(7.76f, 15.25f, 9f, 15.25f)
+            close()
+            moveTo(15f, 6f)
+            curveToRelative(-3.31f, 0f, -6f, 2.69f, -6f, 6f)
+            reflectiveCurveToRelative(2.69f, 6f, 6f, 6f)
+            reflectiveCurveToRelative(6f, -2.69f, 6f, -6f)
+            reflectiveCurveToRelative(-2.69f, -6f, -6f, -6f)
+            close()
+            moveTo(15f, 15.25f)
+            curveToRelative(-1.79f, 0f, -3.25f, -1.46f, -3.25f, -3.25f)
+            reflectiveCurveToRelative(1.46f, -3.25f, 3.25f, -3.25f)
+            reflectiveCurveToRelative(3.25f, 1.46f, 3.25f, 3.25f)
+            reflectiveCurveToRelative(-1.46f, 3.25f, -3.25f, 3.25f)
+            close()
+        }
+    }
+
     private fun simpleIcon(
         name: String,
         block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit

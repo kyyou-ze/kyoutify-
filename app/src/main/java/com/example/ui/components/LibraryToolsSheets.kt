@@ -1,11 +1,11 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,29 +16,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,15 +47,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.example.data.repository.LibraryHealthReport
 import com.example.model.Track
 import com.example.model.formatDuration
 import com.example.playback.PomodoroPhase
 import com.example.playback.PomodoroState
 import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.SoftOutlineVariant
-import com.example.ui.theme.SurfaceCard
 import com.example.ui.theme.SurfaceElevated
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,7 +78,7 @@ fun FolderBlacklistSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceElevated
+        containerColor = SurfaceElevated.copy(alpha = 0.96f)
     ) {
         Column(
             modifier = Modifier
@@ -101,12 +97,13 @@ fun FolderBlacklistSheet(
                 Column {
                     Text(
                         text = "Pengecualian Folder",
-                        style = MaterialTheme.typography.titleLarge
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary
                     )
                     Text(
                         text = "Sembunyikan folder nada dering, rekaman, atau pesan suara",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = TextSecondary
                     )
                 }
             }
@@ -119,18 +116,12 @@ fun FolderBlacklistSheet(
             ) {
                 items(suggestedNoisy) { folder ->
                     val isBlocked = folder in blacklistedFolders
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isBlocked) {
-                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)
-                        } else {
-                            SurfaceCard
-                        },
-                        border = BorderStroke(0.5.dp, SoftOutlineVariant),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onToggleFolder(folder) }
+                    LiquidGlassCard(
+                        shape = RoundedCornerShape(16.dp),
+                        tintColor = if (isBlocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        elevated = isBlocked,
+                        onClick = { onToggleFolder(folder) },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -139,20 +130,21 @@ fun FolderBlacklistSheet(
                             Icon(
                                 imageVector = Icons.Rounded.Folder,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = if (isBlocked) MaterialTheme.colorScheme.error else TextSecondary
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = folder,
                                     style = MaterialTheme.typography.titleSmall,
+                                    color = TextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = if (isBlocked) "Disembunyikan dari koleksi" else "Ditampilkan",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = TextSecondary
                                 )
                             }
                             Switch(
@@ -180,7 +172,7 @@ fun LibraryHealthSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceElevated
+        containerColor = SurfaceElevated.copy(alpha = 0.96f)
     ) {
         Column(
             modifier = Modifier
@@ -202,19 +194,24 @@ fun LibraryHealthSheet(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
-                        Text("Kesehatan Pustaka Audio", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            text = "Kesehatan Pustaka Audio",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = TextPrimary
+                        )
                         Text(
                             text = "Deteksi lagu duplikat dan file rusak/tidak terbaca",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = TextSecondary
                         )
                     }
                 }
             }
 
-            Button(
+            LiquidGlassButton(
                 onClick = onRunScan,
                 enabled = !isScanning,
+                prominent = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("run_library_health_scan_button")
@@ -223,7 +220,7 @@ fun LibraryHealthSheet(
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
+                        color = TextPrimary
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Memeriksa file audio…")
@@ -237,13 +234,12 @@ fun LibraryHealthSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = SurfaceCard,
+                    LiquidGlassCard(
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
-                            Text("Grup Duplikat", style = MaterialTheme.typography.labelSmall)
+                            Text("Grup Duplikat", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                             Text(
                                 text = "${r.duplicateGroups.size}",
                                 style = MaterialTheme.typography.titleLarge,
@@ -251,13 +247,12 @@ fun LibraryHealthSheet(
                             )
                         }
                     }
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = SurfaceCard,
+                    LiquidGlassCard(
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
-                            Text("File Rusak/Kosong", style = MaterialTheme.typography.labelSmall)
+                            Text("File Rusak/Kosong", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                             Text(
                                 text = "${r.brokenTracks.size}",
                                 style = MaterialTheme.typography.titleLarge,
@@ -268,14 +263,15 @@ fun LibraryHealthSheet(
                 }
 
                 if (r.duplicateGroups.isEmpty() && r.brokenTracks.isEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    LiquidGlassCard(
+                        shape = RoundedCornerShape(16.dp),
+                        elevated = true,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = "Pustaka bersih! Dari ${r.scannedCount} lagu yang diperiksa, tidak ditemukan file duplikat maupun file rusak.",
                             style = MaterialTheme.typography.bodyMedium,
+                            color = TextPrimary,
                             modifier = Modifier.padding(14.dp)
                         )
                     }
@@ -295,9 +291,8 @@ fun LibraryHealthSheet(
                                 )
                             }
                             items(r.brokenTracks, key = { "broken_${it.id}" }) { broken ->
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = SurfaceCard,
+                                LiquidGlassCard(
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
@@ -308,27 +303,42 @@ fun LibraryHealthSheet(
                                             Text(
                                                 text = broken.title,
                                                 style = MaterialTheme.typography.titleSmall,
+                                                color = TextPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
                                                 text = "${broken.folderName} • ${broken.artist}",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = TextSecondary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         if (broken.isImported) {
-                                            IconButton(onClick = { onRemoveImportedTrack(broken.id) }) {
+                                            LiquidGlassIconButton(
+                                                onClick = { onRemoveImportedTrack(broken.id) },
+                                                size = 40.dp,
+                                                tintColor = MaterialTheme.colorScheme.error
+                                            ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.DeleteOutline,
-                                                    contentDescription = "Hapus file rusak"
+                                                    contentDescription = "Hapus file rusak",
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(18.dp)
                                                 )
                                             }
                                         } else {
-                                            TextButton(onClick = { onExcludeFolder(broken.folderName) }) {
-                                                Text("Sembunyikan Folder")
+                                            LiquidGlassPill(
+                                                selected = false,
+                                                onClick = { onExcludeFolder(broken.folderName) },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Sembunyikan",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = TextPrimary
+                                                )
                                             }
                                         }
                                     }
@@ -345,10 +355,8 @@ fun LibraryHealthSheet(
                                 )
                             }
                             items(r.duplicateGroups) { group ->
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = SurfaceCard,
-                                    border = BorderStroke(0.5.dp, SoftOutlineVariant),
+                                LiquidGlassCard(
+                                    shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(
@@ -358,7 +366,8 @@ fun LibraryHealthSheet(
                                         val head = group.tracks.first()
                                         Text(
                                             text = "${head.title} — ${head.artist} (${group.tracks.size} salinan)",
-                                            style = MaterialTheme.typography.titleSmall
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = TextPrimary
                                         )
                                         group.tracks.forEach { dup ->
                                             Row(
@@ -372,20 +381,22 @@ fun LibraryHealthSheet(
                                                 Text(
                                                     text = "${dup.folderName} • ${formatDuration(dup.durationMs)} • ${dup.formatLabel ?: "Audio"}",
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = TextSecondary,
                                                     modifier = Modifier.weight(1f),
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 if (dup.isImported) {
-                                                    IconButton(
+                                                    LiquidGlassIconButton(
                                                         onClick = { onRemoveImportedTrack(dup.id) },
-                                                        modifier = Modifier.size(32.dp)
+                                                        size = 34.dp,
+                                                        tintColor = MaterialTheme.colorScheme.error
                                                     ) {
                                                         Icon(
                                                             imageVector = Icons.Rounded.DeleteOutline,
                                                             contentDescription = "Hapus salinan",
-                                                            modifier = Modifier.size(18.dp)
+                                                            tint = MaterialTheme.colorScheme.error,
+                                                            modifier = Modifier.size(16.dp)
                                                         )
                                                     }
                                                 }
@@ -413,36 +424,47 @@ fun MoodTagPickerDialog(
 ) {
     var customTag by remember { mutableStateOf("") }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = SurfaceElevated,
-        title = {
-            Column {
-                Text("Tag Suasana Hati", style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Dialog(onDismissRequest = onDismiss) {
+        LiquidGlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            elevated = true
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column {
+                    Text("Tag Suasana Hati", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     (availableTags + track.moodTags).distinct().forEach { tag ->
                         val active = tag in track.moodTags
-                        FilterChip(
+                        LiquidGlassPill(
                             selected = active,
                             onClick = {
                                 if (active) onRemoveTag(tag) else onAddTag(tag)
-                            },
-                            label = { Text(tag) }
-                        )
+                            }
+                        ) {
+                            Text(
+                                text = tag,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (active) TextPrimary else TextSecondary
+                            )
+                        }
                     }
                 }
 
@@ -450,7 +472,7 @@ fun MoodTagPickerDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedTextField(
+                    LiquidGlassTextField(
                         value = customTag,
                         onValueChange = { customTag = it },
                         label = { Text("Tag kustom") },
@@ -458,25 +480,31 @@ fun MoodTagPickerDialog(
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(
+                    LiquidGlassIconButton(
                         onClick = {
                             if (customTag.isNotBlank()) {
                                 onAddTag(customTag.trim())
                                 customTag = ""
                             }
-                        }
+                        },
+                        size = 50.dp,
+                        shape = RoundedCornerShape(16.dp),
+                        active = true
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Tambah tag")
+                        Icon(Icons.Rounded.Add, contentDescription = "Tambah tag", tint = TextPrimary)
                     }
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Selesai")
+
+                LiquidGlassButton(
+                    onClick = onDismiss,
+                    prominent = true,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Selesai")
+                }
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -484,59 +512,98 @@ fun AudioTechInfoDialog(
     track: Track,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = SurfaceElevated,
-        title = { Text("Detail Teknis Audio", style = MaterialTheme.typography.headlineSmall) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TechSpecRow("Format / Codec", track.formatLabel ?: "Audio Lokal")
-                TechSpecRow(
-                    "Kualitas",
-                    if (track.isHiRes) "Hi-Res Audio" else "Standar"
+    Dialog(onDismissRequest = onDismiss) {
+        LiquidGlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            elevated = true
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = if (track.isOnline) "Detail Audio Streaming" else "Detail Teknis Audio",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = TextPrimary
                 )
-                if (track.sampleRateHz > 0) {
-                    TechSpecRow("Sample Rate", "${track.sampleRateHz} Hz")
+
+                LiquidGlassBox(
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TechSpecRow(
+                            "Sumber / Format",
+                            track.formatLabel ?: if (track.isOnline) "Streaming Online" else "Audio Lokal"
+                        )
+                        TechSpecRow(
+                            "Kualitas",
+                            when {
+                                track.isHiRes -> "Hi-Res Audio"
+                                track.isOnline -> "Streaming Publik"
+                                else -> "Standar"
+                            }
+                        )
+                        if (track.sampleRateHz > 0) {
+                            TechSpecRow("Sample Rate", "${track.sampleRateHz} Hz")
+                        }
+                        if (track.bitDepth > 0) {
+                            TechSpecRow("Bit Depth", "${track.bitDepth}-bit")
+                        }
+                        if (track.bitrateKbps > 0) {
+                            TechSpecRow("Bitrate", "${track.bitrateKbps} kbps")
+                        }
+                        if (!track.isOnline) {
+                            TechSpecRow(
+                                "ReplayGain Tag",
+                                track.replayGainDb?.let { "%+.2f dB".format(it) } ?: "Auto-Level Dinamis"
+                            )
+                        }
+                        track.genre?.let { TechSpecRow("Genre", it) }
+                        TechSpecRow(if (track.isOnline) "Katalog" else "Folder", track.folderName)
+                    }
                 }
-                if (track.bitDepth > 0) {
-                    TechSpecRow("Bit Depth", "${track.bitDepth}-bit")
+
+                LiquidGlassButton(
+                    onClick = onDismiss,
+                    prominent = true,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Tutup")
                 }
-                if (track.bitrateKbps > 0) {
-                    TechSpecRow("Bitrate", "${track.bitrateKbps} kbps")
-                }
-                TechSpecRow(
-                    "ReplayGain Tag",
-                    track.replayGainDb?.let { "%+.2f dB".format(it) } ?: "Auto-Level Dinamis"
-                )
-                track.genre?.let { TechSpecRow("Genre", it) }
-                TechSpecRow("Folder", track.folderName)
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Tutup")
             }
         }
-    )
+    }
 }
 
 @Composable
 private fun TechSpecRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = TextSecondary
         )
+        Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.labelLarge.copy(
                 fontFamily = JetBrainsMonoFamily,
                 fontWeight = FontWeight.Medium
-            )
+            ),
+            color = TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -552,14 +619,14 @@ fun PomodoroFocusSheet(
 ) {
     var selectedPreset by remember { mutableIntStateOf(0) }
     val presets = listOf(
-        Triple(25, 5, "Klasik 25 / 5 mnt"),
-        Triple(50, 10, "Mendalam 50 / 10 mnt"),
-        Triple(15, 3, "Ringkas 15 / 3 mnt")
+        Triple(25, 5, "Klasik • 25 mnt fokus / 5 mnt jeda"),
+        Triple(50, 10, "Mendalam • 50 mnt fokus / 10 mnt jeda"),
+        Triple(15, 3, "Ringkas • 15 mnt fokus / 3 mnt jeda")
     )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceElevated
+        containerColor = SurfaceElevated.copy(alpha = 0.96f)
     ) {
         Column(
             modifier = Modifier
@@ -576,24 +643,29 @@ fun PomodoroFocusSheet(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
-                    Text("Mode Fokus Pomodoro Musik", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        text = "Mode Fokus Pomodoro Musik",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary
+                    )
                     Text(
                         text = "Sesi kerja terstruktur dengan jeda suara lembut otomatis",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = TextSecondary
                     )
                 }
             }
 
             if (pomodoro.isActive) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                LiquidGlassCard(
+                    shape = RoundedCornerShape(22.dp),
+                    elevated = true,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
@@ -606,16 +678,24 @@ fun PomodoroFocusSheet(
                             text = formatDuration(pomodoro.remainingMs),
                             style = MaterialTheme.typography.displayMedium.copy(
                                 fontFamily = JetBrainsMonoFamily
-                            )
+                            ),
+                            color = TextPrimary
                         )
                         Text(
                             text = "Siklus selesai: ${pomodoro.completedCycles}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = TextSecondary
                         )
                         Spacer(modifier = Modifier.height(14.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(onClick = onTogglePause) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            LiquidGlassButton(
+                                onClick = onTogglePause,
+                                prominent = true,
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Icon(
                                     imageVector = if (pomodoro.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = null,
@@ -624,7 +704,12 @@ fun PomodoroFocusSheet(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(if (pomodoro.isRunning) "Jeda" else "Lanjutkan")
                             }
-                            OutlinedButton(onClick = onStop) {
+                            LiquidGlassButton(
+                                onClick = onStop,
+                                prominent = false,
+                                accentColor = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Hentikan")
@@ -633,26 +718,50 @@ fun PomodoroFocusSheet(
                     }
                 }
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     presets.forEachIndexed { idx, (_, _, label) ->
-                        FilterChip(
-                            selected = selectedPreset == idx,
+                        val selected = selectedPreset == idx
+                        LiquidGlassCard(
+                            shape = RoundedCornerShape(16.dp),
+                            elevated = selected,
                             onClick = { selectedPreset = idx },
-                            label = { Text(label) },
-                            modifier = Modifier.weight(1f)
-                        )
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
-                Button(
+                LiquidGlassButton(
                     onClick = {
                         val p = presets[selectedPreset]
                         onStartPomodoro(p.first, p.second)
                         onDismiss()
                     },
+                    prominent = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("start_pomodoro_button")

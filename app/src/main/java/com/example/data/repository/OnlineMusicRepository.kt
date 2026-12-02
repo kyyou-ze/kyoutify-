@@ -16,6 +16,7 @@ data class OnlineBrowseResult(
 )
 
 enum class OnlineSort(val value: String) {
+    RELEVANT(""),
     POPULAR("downloads desc"),
     TERBARU("publicdate desc")
 }
@@ -30,23 +31,55 @@ object OnlineMusicRepository {
 
     const val PAGE_SIZE = 24
 
+    private val indonesianGenreAliases = mapOf(
+        "klasik" to "classical",
+        "orkestra" to "orchestra",
+        "akustik" to "acoustic",
+        "musik tidur" to "sleep ambient",
+        "relaksasi" to "ambient",
+        "fokus" to "instrumental",
+        "semangat" to "upbeat"
+    )
+
     suspend fun browse(
         searchTerm: String,
         page: Int,
         sort: OnlineSort = OnlineSort.POPULAR
     ): OnlineBrowseResult = withContext(Dispatchers.IO) {
         val safePage = page.coerceAtLeast(1)
-        val term = searchTerm.trim()
-        // Pencarian bebas memakai seluruh koleksi audio; tampilan awal memakai koleksi musik.
-        val query = if (term.isEmpty()) {
-            "mediatype:audio AND collection:audio_music"
+        val rawTerm = searchTerm.trim()
+        val mappedTerm = indonesianGenreAliases[rawTerm.lowercase()] ?: rawTerm
+        val sanitized = mappedTerm
+            .replace(Regex("""["\\()\[\]{}:*~?!]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+
+        val query = if (sanitized.isEmpty()) {
+            "mediatype:audio AND (collection:audio_music OR collection:netlabels OR collection:etree)"
         } else {
-            "mediatype:audio AND (\"$term\")"
+            val words = sanitized
+                .split(Regex("\\s+"))
+                .filter { it.isNotBlank() && it.uppercase() !in setOf("AND", "OR", "NOT") }
+            val termExpr = if (words.size <= 1) {
+                val w = words.firstOrNull().orEmpty()
+                "title:(\"$w\")^6 OR title:($w*)^4 OR creator:(\"$w\")^4 OR creator:($w*)^3 OR subject:($w)^2"
+            } else {
+                val phrase = words.joinToString(" ")
+                val allInTitleOrCreator = words.joinToString(" AND ") { w ->
+                    "(title:($w) OR creator:($w) OR subject:($w))"
+                }
+                val allInTitle = words.joinToString(" AND ") { "title:($it)" }
+                val allInCreator = words.joinToString(" AND ") { "creator:($it)" }
+                "title:(\"$phrase\")^7 OR ($allInTitle)^5 OR ($allInCreator)^4 OR ($allInTitleOrCreator)^2"
+            }
+            "mediatype:audio AND NOT mediatype:collection AND NOT collection:(librivoxaudio OR audio_bookspoetry OR oldtimeradio OR podcasts) AND ($termExpr)"
         }
         val url = buildString {
             append("https://archive.org/advancedsearch.php?q=").append(enc(query))
             append("&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=year")
-            append("&sort[]=").append(enc(sort.value))
+            if (sort.value.isNotBlank()) {
+                append("&sort[]=").append(enc(sort.value))
+            }
             append("&rows=").append(PAGE_SIZE)
             append("&page=").append(safePage)
             append("&output=json")
@@ -56,7 +89,7 @@ object OnlineMusicRepository {
         val response = root.optJSONObject("response")
             ?: return@withContext OnlineBrowseResult(emptyList(), 0, safePage)
         val docs = response.optJSONArray("docs") ?: JSONArray()
-        val items = (0 until docs.length()).mapNotNull { index ->
+        val rawItems = (0 until docs.length()).mapNotNull { index ->
             val doc = docs.optJSONObject(index) ?: return@mapNotNull null
             val identifier = doc.optString("identifier").takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
@@ -67,7 +100,23 @@ object OnlineMusicRepository {
                 artist = jsonText(doc.opt("creator")).ifBlank { "Internet Archive" },
                 artworkUrl = "https://archive.org/services/img/$identifier"
             )
+        }.distinctBy { it.identifier }
+
+        val items = if (sanitized.isNotEmpty() && sort == OnlineSort.RELEVANT) {
+            rawItems.sortedByDescending { item ->
+                val titleMatch = LibrarySearchAndM3u.fuzzyMatchScore(sanitized, item.title)
+                val artistMatch = LibrarySearchAndM3u.fuzzyMatchScore(sanitized, item.artist)
+                val combinedMatch = LibrarySearchAndM3u.fuzzyMatchScore(sanitized, "${item.title} ${item.artist}")
+                maxOf(
+                    if (titleMatch >= 0) titleMatch + 30 else -1,
+                    if (artistMatch >= 0) artistMatch + 20 else -1,
+                    combinedMatch
+                )
+            }
+        } else {
+            rawItems
         }
+
         OnlineBrowseResult(
             items = items,
             total = response.optInt("numFound", items.size),
@@ -108,7 +157,7 @@ object OnlineMusicRepository {
                     identifier = track.identifier,
                     title = displayName.ifBlank { track.title },
                     artist = artist,
-                    artworkUrl = track.artworkUrl ?: downloadUrl,
+                    artworkUrl = track.artworkUrl ?: "https://archive.org/services/img/${track.identifier}",
                     streamUrl = downloadUrl,
                     fileName = name,
                     durationMs = (durationSec * 1000L).toLong(),

@@ -6,21 +6,25 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Backup
@@ -31,22 +35,12 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,17 +51,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.example.model.LrcParser
 import com.example.model.PlaylistSummary
 import com.example.model.Track
 import com.example.ui.theme.KyoutifyAccentTheme
-import com.example.ui.theme.SoftOutlineVariant
-import com.example.ui.theme.SurfaceCard
 import com.example.ui.theme.SurfaceElevated
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 
 @Composable
 fun PlaylistEditorDialog(
@@ -81,54 +78,66 @@ fun PlaylistEditorDialog(
     var name by remember(initialName) { mutableStateOf(initialName) }
     var description by remember(initialDescription) { mutableStateOf(initialDescription) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = SurfaceElevated,
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
+    Dialog(onDismissRequest = onDismiss) {
+        LiquidGlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            elevated = true
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = TextPrimary
+                )
+                LiquidGlassTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Nama playlist") },
                     placeholder = { Text("Misal: Senja Tenang") },
                     singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("playlist_name_input")
+                    modifier = Modifier.testTag("playlist_name_input")
                 )
-                OutlinedTextField(
+                LiquidGlassTextField(
                     value = description,
                     onValueChange = { description = it },
                     label = { Text("Catatan singkat (opsional)") },
                     placeholder = { Text("Lagu lembut sebelum tidur") },
+                    singleLine = false,
                     maxLines = 2,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("playlist_desc_input")
+                    modifier = Modifier.testTag("playlist_desc_input")
                 )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(name, description) },
-                enabled = name.isNotBlank(),
-                modifier = Modifier.testTag("playlist_confirm_button")
-            ) {
-                Text(confirmLabel)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal")
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LiquidGlassButton(
+                        onClick = onDismiss,
+                        prominent = false,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Batal")
+                    }
+                    LiquidGlassButton(
+                        onClick = { onConfirm(name, description) },
+                        enabled = name.isNotBlank(),
+                        prominent = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("playlist_confirm_button")
+                    ) {
+                        Text(confirmLabel)
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -142,7 +151,7 @@ fun AddToPlaylistBottomSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceElevated
+        containerColor = SurfaceElevated.copy(alpha = 0.96f)
     ) {
         Column(
             modifier = Modifier
@@ -152,23 +161,25 @@ fun AddToPlaylistBottomSheet(
         ) {
             Text(
                 text = "Tambah ke Playlist",
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleLarge,
+                color = TextPrimary
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "${track.title} — ${track.artist}",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(16.dp))
 
-            FilledTonalButton(
+            LiquidGlassButton(
                 onClick = {
                     onDismiss()
                     onCreateNewPlaylist()
                 },
+                prominent = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("sheet_create_playlist_button")
@@ -184,41 +195,41 @@ fun AddToPlaylistBottomSheet(
                 Text(
                     text = "Belum ada playlist kustom. Buat playlist pertamamu di atas.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = TextSecondary,
                     modifier = Modifier.padding(vertical = 12.dp)
                 )
             } else {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
                 ) {
                     items(playlists, key = { it.id }) { playlist ->
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    onSelectPlaylist(playlist.id)
-                                    onDismiss()
-                                },
-                            shape = RoundedCornerShape(14.dp),
-                            color = SurfaceCard,
-                            border = BorderStroke(0.5.dp, SoftOutlineVariant)
+                        LiquidGlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            onClick = {
+                                onSelectPlaylist(playlist.id)
+                                onDismiss()
+                            }
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Surface(
+                                LiquidGlassBox(
                                     modifier = Modifier.size(42.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer
+                                    shape = RoundedCornerShape(12.dp),
+                                    elevated = true
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.LibraryMusic,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(10.dp)
+                                        modifier = Modifier
+                                            .align(Alignment.Center)
+                                            .size(20.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
@@ -226,13 +237,14 @@ fun AddToPlaylistBottomSheet(
                                     Text(
                                         text = playlist.name,
                                         style = MaterialTheme.typography.titleSmall,
+                                        color = TextPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "${playlist.trackCount} lagu",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = TextSecondary
                                     )
                                 }
                             }
@@ -266,44 +278,75 @@ fun LyricsEditorDialog(
     var syncCursor by remember(tapSyncMode) { mutableIntStateOf(0) }
     val stampedLines = remember(tapSyncMode) { mutableStateListOf<String>() }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = SurfaceElevated,
-        title = {
-            Column {
-                Text(
-                    text = "Lirik Tersinkron",
-                    style = MaterialTheme.typography.headlineSmall
-                )
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = !tapSyncMode,
-                        onClick = { tapSyncMode = false },
-                        shape = SegmentedButtonDefaults.itemShape(0, 2)
+    Dialog(onDismissRequest = onDismiss) {
+        LiquidGlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            elevated = true
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column {
+                    Text(
+                        text = "Lirik Tersinkron",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                LiquidGlassBox(
+                    shape = RoundedCornerShape(50.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text("Tulis / Edit")
-                    }
-                    SegmentedButton(
-                        selected = tapSyncMode,
-                        onClick = {
-                            stampedLines.clear()
-                            syncCursor = 0
-                            tapSyncMode = true
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(1, 2)
-                    ) {
-                        Text("Ketuk Sinkron")
+                        LiquidGlassPill(
+                            selected = !tapSyncMode,
+                            onClick = { tapSyncMode = false },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = "Tulis / Edit",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (!tapSyncMode) TextPrimary else TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        LiquidGlassPill(
+                            selected = tapSyncMode,
+                            onClick = {
+                                stampedLines.clear()
+                                syncCursor = 0
+                                tapSyncMode = true
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = "Ketuk Sinkron",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (tapSyncMode) TextPrimary else TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
@@ -312,34 +355,39 @@ fun LyricsEditorDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
+                        LiquidGlassButton(
                             onClick = onImportLrcFile,
+                            prominent = false,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("import_lrc_button")
                         ) {
-                            Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Impor .lrc", maxLines = 1)
+                            Text("Impor .lrc", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        FilledTonalButton(
+                        LiquidGlassButton(
                             onClick = {
                                 val stamp = LrcParser.formatTimestamp(currentPlaybackPositionMs)
                                 lrcText = if (lrcText.isBlank()) "$stamp " else "$lrcText\n$stamp "
                             },
+                            prominent = false,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("insert_timestamp_button")
                         ) {
-                            Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("+ Waktu", maxLines = 1)
+                            Text("+ Waktu", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
 
-                    FilledTonalButton(
+                    LiquidGlassButton(
                         onClick = onAutoFetchLyrics,
                         enabled = !isFetchingRemote,
+                        prominent = true,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("auto_fetch_lyrics_dialog_button")
@@ -349,7 +397,7 @@ fun LyricsEditorDialog(
                         Text(if (isFetchingRemote) "Mencari lirik…" else "Cari Lirik Otomatis")
                     }
 
-                    OutlinedTextField(
+                    LiquidGlassTextField(
                         value = lrcText,
                         onValueChange = { lrcText = it },
                         label = { Text("Format LRC / ELRC / Dwi-Bahasa") },
@@ -359,26 +407,23 @@ fun LyricsEditorDialog(
                         supportingText = {
                             Text("Tips dwi-bahasa: pisahkan dengan \"||\" atau gunakan timestamp sama di baris berikutnya.")
                         },
-                        minLines = 6,
-                        maxLines = 9,
+                        singleLine = false,
+                        minLines = 5,
+                        maxLines = 8,
                         textStyle = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("lyrics_text_input")
+                        modifier = Modifier.testTag("lyrics_text_input")
                     )
                 } else {
                     if (strippedLines.isEmpty()) {
                         Text(
                             text = "Tempel dulu teks lirik (satu baris per kalimat) di tab \"Tulis / Edit\", lalu kembali ke sini untuk menyinkronkannya sambil memutar lagu.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = TextSecondary
                         )
                     } else {
                         val activeLine = strippedLines.getOrNull(syncCursor)
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = SurfaceCard,
-                            border = BorderStroke(0.5.dp, SoftOutlineVariant),
+                        LiquidGlassCard(
+                            shape = RoundedCornerShape(18.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -398,12 +443,13 @@ fun LyricsEditorDialog(
                                 Text(
                                     text = activeLine ?: "Ketuk Simpan Lirik untuk menerapkan.",
                                     style = MaterialTheme.typography.titleMedium,
+                                    color = TextPrimary,
                                     textAlign = TextAlign.Center
                                 )
                             }
                         }
 
-                        Button(
+                        LiquidGlassButton(
                             onClick = {
                                 if (syncCursor < strippedLines.size) {
                                     val stamp = LrcParser.formatTimestamp(currentPlaybackPositionMs)
@@ -415,9 +461,9 @@ fun LyricsEditorDialog(
                                 }
                             },
                             enabled = syncCursor < strippedLines.size,
+                            prominent = true,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
                                 .testTag("tap_stamp_button")
                         ) {
                             Icon(Icons.Rounded.TouchApp, contentDescription = null)
@@ -426,30 +472,38 @@ fun LyricsEditorDialog(
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val finalRaw = if (tapSyncMode && stampedLines.isNotEmpty()) {
-                        stampedLines.joinToString("\n")
-                    } else {
-                        lrcText
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LiquidGlassButton(
+                        onClick = onDismiss,
+                        prominent = false,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Batal")
                     }
-                    onSave(finalRaw)
-                },
-                colors = ButtonDefaults.buttonColors(),
-                modifier = Modifier.testTag("save_lyrics_button")
-            ) {
-                Text("Simpan Lirik")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal")
+                    LiquidGlassButton(
+                        onClick = {
+                            val finalRaw = if (tapSyncMode && stampedLines.isNotEmpty()) {
+                                stampedLines.joinToString("\n")
+                            } else {
+                                lrcText
+                            }
+                            onSave(finalRaw)
+                        },
+                        prominent = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("save_lyrics_button")
+                    ) {
+                        Text("Simpan Lirik")
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -473,98 +527,126 @@ fun TrackTagEditorDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = SurfaceElevated,
-        title = {
-            Text("Edit Info & Sampul", style = MaterialTheme.typography.headlineSmall)
-        },
-        text = {
+    Dialog(onDismissRequest = onDismiss) {
+        LiquidGlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            elevated = true
+        ) {
             Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                Text(
+                    text = "Edit Info & Sampul",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = TextPrimary,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    KyoutifyAlbumArt(
-                        artworkUri = pickedCoverUri?.toString() ?: track.artworkUri,
-                        contentDescription = "Pratinjau sampul",
-                        size = 68.dp,
-                        shape = RoundedCornerShape(16.dp)
-                    )
+                    LiquidGlassBox(
+                        shape = RoundedCornerShape(16.dp),
+                        elevated = true
+                    ) {
+                        KyoutifyAlbumArt(
+                            artworkUri = pickedCoverUri?.toString() ?: track.artworkUri,
+                            contentDescription = "Pratinjau sampul",
+                            size = 68.dp,
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                    }
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
+                        LiquidGlassButton(
                             onClick = {
                                 photoPicker.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             },
+                            prominent = false,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("pick_album_art_button")
                         ) {
-                            Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Pilih Sampul")
+                            Text("Pilih Sampul", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        FilledTonalButton(
+                        LiquidGlassButton(
                             onClick = onAutoFetchMetadata,
                             enabled = !isFetchingRemote,
+                            prominent = true,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("auto_fetch_metadata_dialog_button")
                         ) {
                             Icon(KyoutifyIcons.CloudFetch, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isFetchingRemote) "Mencari…" else "Cari Sampul & Lirik", maxLines = 1)
+                            Text(
+                                text = if (isFetchingRemote) "Mencari…" else "Cari Sampul",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
 
-                OutlinedTextField(
+                LiquidGlassTextField(
                     value = title,
                     onValueChange = { title = it },
                     label = { Text("Judul lagu") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    singleLine = true
                 )
-                OutlinedTextField(
+                LiquidGlassTextField(
                     value = artist,
                     onValueChange = { artist = it },
                     label = { Text("Artis") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    singleLine = true
                 )
-                OutlinedTextField(
+                LiquidGlassTextField(
                     value = album,
                     onValueChange = { album = it },
                     label = { Text("Album") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    singleLine = true
                 )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(title, artist, album, pickedCoverUri) },
-                enabled = title.isNotBlank(),
-                modifier = Modifier.testTag("save_tag_button")
-            ) {
-                Text("Simpan")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal")
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LiquidGlassButton(
+                        onClick = onDismiss,
+                        prominent = false,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Batal")
+                    }
+                    LiquidGlassButton(
+                        onClick = { onSave(title, artist, album, pickedCoverUri) },
+                        enabled = title.isNotBlank(),
+                        prominent = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("save_tag_button")
+                    ) {
+                        Text("Simpan")
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -582,24 +664,24 @@ fun ThemeAndBackupSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceElevated
+        containerColor = SurfaceElevated.copy(alpha = 0.96f)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
                 text = "Tampilan & Cadangan",
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleLarge,
+                color = TextPrimary
             )
 
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = SurfaceCard,
-                border = BorderStroke(0.5.dp, SoftOutlineVariant),
+            LiquidGlassCard(
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -612,16 +694,17 @@ fun ThemeAndBackupSheet(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Sesuaikan Tema dengan Sampul Lagu",
-                            style = MaterialTheme.typography.titleSmall
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary
                         )
                         Text(
                             text = "Warna lembut mengikuti sampul lagu yang sedang diputar",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = TextSecondary
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    androidx.compose.material3.Switch(
+                    Switch(
                         checked = dynamicArtworkEnabled,
                         onCheckedChange = onToggleDynamicArtwork,
                         modifier = Modifier.testTag("dynamic_artwork_theme_switch")
@@ -633,7 +716,7 @@ fun ThemeAndBackupSheet(
                 Text(
                     text = if (dynamicArtworkEnabled) "Palet Cadangan (Saat Tanpa Sampul)" else "Palet Aksen Lembut",
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = TextSecondary
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -641,21 +724,27 @@ fun ThemeAndBackupSheet(
                 ) {
                     KyoutifyAccentTheme.entries.forEach { theme ->
                         val selected = theme == currentTheme
-                        Surface(
+                        LiquidGlassCard(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { onSelectTheme(theme) }
+                                .then(
+                                    if (selected) {
+                                        Modifier.border(
+                                            BorderStroke(1.5.dp, theme.primary),
+                                            RoundedCornerShape(16.dp)
+                                        )
+                                    } else Modifier
+                                )
                                 .testTag("accent_theme_${theme.name.lowercase()}"),
-                            shape = RoundedCornerShape(14.dp),
-                            color = SurfaceCard,
-                            border = BorderStroke(
-                                if (selected) 1.5.dp else 0.5.dp,
-                                if (selected) theme.primary else SoftOutlineVariant
-                            )
+                            shape = RoundedCornerShape(16.dp),
+                            tintColor = theme.primary,
+                            elevated = selected,
+                            onClick = { onSelectTheme(theme) }
                         ) {
                             Column(
-                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp, horizontal = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -678,6 +767,7 @@ fun ThemeAndBackupSheet(
                                 Text(
                                     text = theme.displayName.substringBefore(" "),
                                     style = MaterialTheme.typography.labelSmall,
+                                    color = TextPrimary,
                                     maxLines = 1
                                 )
                             }
@@ -690,44 +780,45 @@ fun ThemeAndBackupSheet(
                 Text(
                     text = "Cadangkan & Pulihkan Data Lokal",
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = TextSecondary
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    FilledTonalButton(
+                    LiquidGlassButton(
                         onClick = {
                             onDismiss()
                             onExportBackup()
                         },
+                        prominent = true,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("export_backup_button")
                     ) {
                         Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Ekspor .json")
+                        Text("Ekspor .json", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    OutlinedButton(
+                    LiquidGlassButton(
                         onClick = {
                             onDismiss()
                             onImportBackup()
                         },
-                        border = BorderStroke(1.dp, SoftOutlineVariant),
+                        prominent = false,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("import_backup_button")
                     ) {
                         Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Impor .json")
+                        Text("Impor .json", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Text(
                     text = "Mencadangkan playlist kustom, lagu disukai, lirik .lrc, dan editan metadata.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = TextSecondary
                 )
             }
 
@@ -735,39 +826,39 @@ fun ThemeAndBackupSheet(
                 Text(
                     text = "Pengelolaan Pustaka Audio",
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = TextSecondary
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedButton(
+                    LiquidGlassButton(
                         onClick = {
                             onDismiss()
                             onOpenFolderBlacklist()
                         },
-                        border = BorderStroke(1.dp, SoftOutlineVariant),
+                        prominent = false,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("open_folder_blacklist_sheet_button")
                     ) {
                         Icon(KyoutifyIcons.FolderOff, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Filter Folder", maxLines = 1)
+                        Text("Filter Folder", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    OutlinedButton(
+                    LiquidGlassButton(
                         onClick = {
                             onDismiss()
                             onOpenLibraryHealth()
                         },
-                        border = BorderStroke(1.dp, SoftOutlineVariant),
+                        prominent = false,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("open_library_health_sheet_button")
                     ) {
                         Icon(KyoutifyIcons.HealthScan, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Cek Duplikat", maxLines = 1)
+                        Text("Cek Duplikat", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

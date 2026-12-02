@@ -34,11 +34,9 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -49,7 +47,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,13 +54,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.repository.ListeningStatsSummary
 import com.example.data.repository.MonthlyRecapSummary
+import com.example.data.repository.SmartMixEngine
 import com.example.model.PlaylistSummary
 import com.example.model.Track
 import com.example.model.formatDuration
 import com.example.ui.components.KyoutifyAlbumArt
+import com.example.ui.components.KyoutifyIcons
+import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.LiquidGlassIconButton
 import com.example.ui.components.PlaylistEditorDialog
-import com.example.ui.theme.SoftOutlineVariant
-import com.example.ui.theme.SurfaceCard
 import com.example.ui.theme.SurfaceElevated
 
 @Composable
@@ -89,6 +89,12 @@ fun PlaylistsScreen(
     val recentlyAddedTracks = remember(allTracks) {
         allTracks.sortedByDescending { it.dateAdded }.take(25)
     }
+    val onRepeatTracks = remember(allTracks) {
+        SmartMixEngine.buildOnRepeat(allTracks)
+    }
+    val timeCapsuleTracks = remember(allTracks) {
+        SmartMixEngine.buildTimeCapsule(allTracks)
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -96,18 +102,17 @@ fun PlaylistsScreen(
                 start = 18.dp,
                 end = 18.dp,
                 top = 10.dp,
-                bottom = bottomContentPadding + 88.dp
+                bottom = bottomContentPadding + 20.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
             item {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column {
                         Text(
                             text = "Playlist",
                             style = MaterialTheme.typography.displaySmall,
@@ -119,29 +124,46 @@ fun PlaylistsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    OutlinedButton(
-                        onClick = onImportM3u8,
-                        border = BorderStroke(1.dp, SoftOutlineVariant),
-                        modifier = Modifier.testTag("import_m3u8_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Impor .m3u8")
+                        LiquidGlassButton(
+                            onClick = { showCreateDialog = true },
+                            prominent = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("create_playlist_fab")
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Buat Playlist", maxLines = 1)
+                        }
+                        LiquidGlassButton(
+                            onClick = onImportM3u8,
+                            prominent = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("import_m3u8_button")
+                        ) {
+                            Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Impor .m3u8", maxLines = 1)
+                        }
                     }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
             }
 
             // Local Monthly Recap Card
             if (monthlyRecap.monthDisplayLabel.isNotBlank()) {
                 item {
-                    Surface(
+                    LiquidGlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("monthly_recap_card"),
-                        shape = RoundedCornerShape(22.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
+                        shape = RoundedCornerShape(24.dp),
+                        tintColor = MaterialTheme.colorScheme.primary,
+                        elevated = true
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
@@ -167,7 +189,7 @@ fun PlaylistsScreen(
                                 if (monthlyRecap.topTracks.isNotEmpty()) {
                                     IconButton(
                                         onClick = { onPlayTrackList(monthlyRecap.topTracks) },
-                                        modifier = Modifier.size(40.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.PlayArrow,
@@ -196,13 +218,11 @@ fun PlaylistsScreen(
 
             // Listening Statistics Card
             item {
-                Surface(
+                LiquidGlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("listening_stats_card"),
-                    shape = RoundedCornerShape(22.dp),
-                    color = SurfaceCard,
-                    border = BorderStroke(0.5.dp, SoftOutlineVariant)
+                    shape = RoundedCornerShape(22.dp)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -247,15 +267,14 @@ fun PlaylistsScreen(
 
             // Pinned Liked Songs Card
             item {
-                Surface(
+                LiquidGlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp))
-                        .clickable(enabled = favoriteTracks.isNotEmpty(), onClick = onPlayFavorites)
                         .testTag("favorites_playlist_card"),
                     shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
+                    tintColor = MaterialTheme.colorScheme.secondary,
+                    elevated = true,
+                    onClick = if (favoriteTracks.isNotEmpty()) onPlayFavorites else null
                 ) {
                     Row(
                         modifier = Modifier.padding(16.dp),
@@ -287,20 +306,18 @@ fun PlaylistsScreen(
                             )
                         }
                         if (favoriteTracks.isNotEmpty()) {
-                            Surface(
+                            LiquidGlassIconButton(
+                                onClick = onPlayFavorites,
+                                size = 48.dp,
                                 shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.secondary,
-                                contentColor = MaterialTheme.colorScheme.onSecondary
+                                tintColor = MaterialTheme.colorScheme.secondary,
+                                active = true
                             ) {
-                                IconButton(
-                                    onClick = onPlayFavorites,
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PlayArrow,
-                                        contentDescription = "Putar lagu disukai"
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Putar lagu disukai",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
                             }
                         }
                     }
@@ -333,12 +350,22 @@ fun PlaylistsScreen(
                 ) {
                     item {
                         SmartPlaylistChipCard(
-                            title = "Sering Diputar",
-                            subtitle = "${listeningStats.mostPlayedTracks.size} lagu",
+                            title = "On Repeat",
+                            subtitle = "${onRepeatTracks.size} lagu andalan",
                             icon = Icons.Rounded.Whatshot,
-                            enabled = listeningStats.mostPlayedTracks.isNotEmpty(),
-                            onClick = { onPlayTrackList(listeningStats.mostPlayedTracks) },
-                            testTag = "smart_most_played_card"
+                            enabled = onRepeatTracks.isNotEmpty(),
+                            onClick = { onPlayTrackList(onRepeatTracks) },
+                            testTag = "smart_on_repeat_card"
+                        )
+                    }
+                    item {
+                        SmartPlaylistChipCard(
+                            title = "Kapsul Waktu",
+                            subtitle = "${timeCapsuleTracks.size} lagu lama",
+                            icon = KyoutifyIcons.RadioWave,
+                            enabled = timeCapsuleTracks.isNotEmpty(),
+                            onClick = { onPlayTrackList(timeCapsuleTracks) },
+                            testTag = "smart_time_capsule_card"
                         )
                     }
                     item {
@@ -366,16 +393,16 @@ fun PlaylistsScreen(
 
             if (playlists.isEmpty()) {
                 item {
-                    Surface(
+                    LiquidGlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 4.dp),
-                        shape = RoundedCornerShape(22.dp),
-                        color = SurfaceCard,
-                        border = BorderStroke(0.5.dp, SoftOutlineVariant)
+                        shape = RoundedCornerShape(22.dp)
                     ) {
                         Column(
-                            modifier = Modifier.padding(24.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(
@@ -391,7 +418,7 @@ fun PlaylistsScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Ketuk tombol Buat Playlist untuk menyusun daftar lagu favoritmu.",
+                                text = "Ketuk tombol Buat Playlist di atas untuk menyusun daftar lagu favoritmu.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -409,18 +436,6 @@ fun PlaylistsScreen(
                 }
             }
         }
-
-        ExtendedFloatingActionButton(
-            onClick = { showCreateDialog = true },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-            text = { Text("Buat Playlist") },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = bottomContentPadding + 16.dp)
-                .testTag("create_playlist_fab")
-        )
     }
 
     if (showCreateDialog) {
@@ -456,10 +471,9 @@ private fun StatPill(
     value: String,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    LiquidGlassCard(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = SurfaceElevated
+        shape = RoundedCornerShape(16.dp)
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
             Text(
@@ -489,18 +503,13 @@ private fun SmartPlaylistChipCard(
     onClick: () -> Unit,
     testTag: String
 ) {
-    Surface(
+    LiquidGlassCard(
         modifier = Modifier
             .width(156.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(enabled = enabled, onClick = onClick)
             .testTag(testTag),
-        shape = RoundedCornerShape(18.dp),
-        color = SurfaceCard,
-        border = BorderStroke(
-            0.5.dp,
-            if (enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else SoftOutlineVariant
-        )
+        shape = RoundedCornerShape(20.dp),
+        tintColor = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        onClick = if (enabled) onClick else null
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Surface(
@@ -539,15 +548,12 @@ private fun PlaylistSummaryCard(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
-    Surface(
+    LiquidGlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onOpen)
             .testTag("playlist_card_${playlist.id}"),
         shape = RoundedCornerShape(20.dp),
-        color = SurfaceCard,
-        border = BorderStroke(0.5.dp, SoftOutlineVariant)
+        onClick = onOpen
     ) {
         Row(
             modifier = Modifier.padding(12.dp),

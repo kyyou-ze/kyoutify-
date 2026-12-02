@@ -37,19 +37,12 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -77,11 +70,14 @@ import com.example.ui.LibraryGroupItem
 import com.example.ui.LibraryGroupMode
 import com.example.ui.components.KyoutifyAlbumArt
 import com.example.ui.components.KyoutifyIcons
+import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.LiquidGlassIconButton
+import com.example.ui.components.LiquidGlassPill
+import com.example.ui.components.LiquidGlassTextField
 import com.example.ui.components.TrackListRow
-import com.example.ui.theme.SoftOutlineVariant
-import com.example.ui.theme.SurfaceCard
 import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
 
 @Composable
 fun LibraryScreen(
@@ -114,6 +110,7 @@ fun LibraryScreen(
     onOpenPomodoro: () -> Unit = {},
     onOpenFolderBlacklist: () -> Unit = {},
     onOpenLibraryHealth: () -> Unit = {},
+    onOpenProfile: () -> Unit = {},
     onShufflePlay: () -> Unit,
     onTrackClick: (Track) -> Unit,
     onToggleFavorite: (Long) -> Unit,
@@ -123,6 +120,7 @@ fun LibraryScreen(
     onEditMetadata: (Track) -> Unit,
     onEditMoodTags: (Track) -> Unit = {},
     onAutoFetchMetadata: (Track) -> Unit = {},
+    onStartRadio: (Track) -> Unit = {},
     bottomContentPadding: Dp,
     modifier: Modifier = Modifier
 ) {
@@ -140,7 +138,7 @@ fun LibraryScreen(
     ) {
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Top editorial header
+        // Top editorial header with 3 spacious >=48dp Liquid Glass actions
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -148,7 +146,7 @@ fun LibraryScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Kyoutify",
+                    text = "Koleksi",
                     style = MaterialTheme.typography.displaySmall,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -163,54 +161,12 @@ fun LibraryScreen(
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                IconButton(
-                    onClick = onOpenPomodoro,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .testTag("library_pomodoro_button")
-                ) {
-                    Icon(
-                        imageVector = KyoutifyIcons.TimerFocus,
-                        contentDescription = "Mode Fokus Pomodoro",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = onOpenCarMode,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .testTag("library_car_mode_button")
-                ) {
-                    Icon(
-                        imageVector = KyoutifyIcons.DirectionsCar,
-                        contentDescription = "Mode Berkendara",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = onImportAudioFiles,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .testTag("import_audio_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AudioFile,
-                        contentDescription = "Tambah file audio dari penyimpanan",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-
-                IconButton(
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LiquidGlassIconButton(
                     onClick = onRefreshScan,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .testTag("refresh_library_button")
+                    size = 48.dp,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.testTag("refresh_library_button")
                 ) {
                     if (isScanning) {
                         CircularProgressIndicator(
@@ -222,23 +178,23 @@ fun LibraryScreen(
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "Pindai ulang lagu",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(21.dp)
                         )
                     }
                 }
 
                 Box {
-                    IconButton(
+                    LiquidGlassIconButton(
                         onClick = { toolsMenuExpanded = true },
-                        modifier = Modifier
-                            .size(42.dp)
-                            .testTag("library_tools_menu_button")
+                        size = 48.dp,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.testTag("library_tools_menu_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
                             contentDescription = "Alat & pengaturan pustaka",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(21.dp)
                         )
                     }
@@ -247,6 +203,30 @@ fun LibraryScreen(
                         onDismissRequest = { toolsMenuExpanded = false },
                         containerColor = SurfaceElevated
                     ) {
+                        DropdownMenuItem(
+                            text = { Text("Tambah File Audio") },
+                            leadingIcon = { Icon(Icons.Rounded.AudioFile, contentDescription = null) },
+                            onClick = {
+                                toolsMenuExpanded = false
+                                onImportAudioFiles()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Mode Fokus Pomodoro") },
+                            leadingIcon = { Icon(KyoutifyIcons.TimerFocus, contentDescription = null) },
+                            onClick = {
+                                toolsMenuExpanded = false
+                                onOpenPomodoro()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Mode Berkendara") },
+                            leadingIcon = { Icon(KyoutifyIcons.DirectionsCar, contentDescription = null) },
+                            onClick = {
+                                toolsMenuExpanded = false
+                                onOpenCarMode()
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text("Tema & Cadangan") },
                             leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null) },
@@ -278,17 +258,11 @@ fun LibraryScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Fast Fuzzy + Lyric Search Bar
-        OutlinedTextField(
+        // Fast Fuzzy + Lyric Search Bar (Liquid Glass)
+        LiquidGlassTextField(
             value = searchQuery,
             onValueChange = onSearchQueryChange,
-            placeholder = {
-                Text(
-                    text = "Cari judul, artis, lirik, atau folder…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextMuted
-                )
-            },
+            placeholder = { Text("Cari judul, artis, lirik, atau folder…") },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Rounded.Search,
@@ -300,7 +274,9 @@ fun LibraryScreen(
                 if (searchQuery.isNotEmpty()) {
                     IconButton(
                         onClick = { onSearchQueryChange("") },
-                        modifier = Modifier.testTag("clear_search_button")
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("clear_search_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -309,24 +285,15 @@ fun LibraryScreen(
                     }
                 }
             },
-            singleLine = true,
-            shape = RoundedCornerShape(18.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = SurfaceCard,
-                unfocusedContainerColor = SurfaceCard,
-                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                unfocusedBorderColor = SoftOutlineVariant
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("library_search_input")
+            modifier = Modifier.testTag("library_search_input")
         )
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Grouping Mode Chips (Lagu, Artis, Album, Folder)
+        // Row 1: Grouping Mode Pills + Shuffle Acak Pill
+        val showingTracksView = groupMode == LibraryGroupMode.SONGS || selectedGroupKey != null
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -334,23 +301,56 @@ fun LibraryScreen(
         ) {
             items(LibraryGroupMode.entries) { mode ->
                 val selected = groupMode == mode
-                FilterChip(
+                LiquidGlassPill(
                     selected = selected,
                     onClick = { onSelectGroupMode(mode) },
-                    label = { Text(mode.label) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    ),
+                    accentColor = MaterialTheme.colorScheme.secondary,
+                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 9.dp),
                     modifier = Modifier.testTag("group_mode_${mode.name.lowercase()}")
-                )
+                ) {
+                    Text(
+                        text = mode.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) TextPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            if (showingTracksView && tracks.isNotEmpty()) {
+                item {
+                    LiquidGlassPill(
+                        selected = true,
+                        onClick = onShufflePlay,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 9.dp),
+                        modifier = Modifier.testTag("shuffle_all_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shuffle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Acak",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = TextPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        // Secondary Filter Chips + Shuffle Action when viewing tracks
-        val showingTracksView = groupMode == LibraryGroupMode.SONGS || selectedGroupKey != null
+        // Row 2: Secondary Filter Pills & Mood Tags when viewing tracks
         if (showingTracksView) {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -358,101 +358,83 @@ fun LibraryScreen(
             ) {
                 items(LibraryFilter.entries) { filter ->
                     val selected = selectedFilter == filter
-                    FilterChip(
+                    LiquidGlassPill(
                         selected = selected,
                         onClick = { onSelectFilter(filter) },
-                        label = { Text(filter.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ),
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier.testTag("filter_chip_${filter.name.lowercase()}")
-                    )
-                }
-
-                if (tracks.isNotEmpty()) {
-                    item {
-                        FilledTonalButton(
-                            onClick = onShufflePlay,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .height(34.dp)
-                                .testTag("shuffle_all_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shuffle,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Acak", style = MaterialTheme.typography.labelLarge)
-                        }
+                    ) {
+                        Text(
+                            text = filter.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) TextPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
                     }
                 }
-            }
 
-            if (allMoodTags.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                if (allMoodTags.isNotEmpty()) {
                     item {
                         Icon(
                             imageVector = KyoutifyIcons.TagMood,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            contentDescription = "Filter suasana hati",
+                            tint = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.size(16.dp)
                         )
                     }
                     items(allMoodTags) { mood ->
                         val selected = selectedMoodFilter == mood
-                        FilterChip(
+                        LiquidGlassPill(
                             selected = selected,
                             onClick = { onSelectMoodFilter(mood) },
-                            label = { Text(mood, style = MaterialTheme.typography.labelSmall) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer
-                            ),
+                            accentColor = MaterialTheme.colorScheme.tertiary,
+                            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 8.dp),
                             modifier = Modifier.testTag("mood_chip_$mood")
-                        )
+                        ) {
+                            Text(
+                                text = mood,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) TextPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Group Drill-down Header
+        // Group Drill-down Header (Liquid Glass)
         if (groupMode != LibraryGroupMode.SONGS && selectedGroupKey != null) {
             Spacer(modifier = Modifier.height(8.dp))
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = SurfaceElevated,
-                border = BorderStroke(0.5.dp, SoftOutlineVariant),
+            LiquidGlassCard(
+                shape = RoundedCornerShape(18.dp),
+                elevated = true,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
+                    LiquidGlassIconButton(
                         onClick = { onSelectGroupKey(null) },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("group_back_button")
+                        size = 48.dp,
+                        modifier = Modifier.testTag("group_back_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Kembali ke daftar ${groupMode.label}"
+                            contentDescription = "Kembali ke daftar ${groupMode.label}",
+                            tint = TextPrimary
                         )
                     }
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = selectedGroupKey,
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            color = TextPrimary
                         )
                         Text(
                             text = "${groupMode.label} • ${tracks.size} lagu",
@@ -557,7 +539,8 @@ fun LibraryScreen(
                         onEditLyrics = { onEditLyrics(track) },
                         onEditMetadata = { onEditMetadata(track) },
                         onEditMoodTags = { onEditMoodTags(track) },
-                        onAutoFetchMetadata = { onAutoFetchMetadata(track) }
+                        onAutoFetchMetadata = { onAutoFetchMetadata(track) },
+                        onStartRadio = { onStartRadio(track) }
                     )
                 }
             }
@@ -578,15 +561,12 @@ private fun LibraryGroupRow(
         LibraryGroupMode.SONGS -> Icons.Rounded.Album
     }
 
-    Surface(
+    LiquidGlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
             .testTag("group_row_${group.name}"),
         shape = RoundedCornerShape(18.dp),
-        color = SurfaceCard.copy(alpha = 0.72f),
-        border = BorderStroke(0.5.dp, SoftOutlineVariant.copy(alpha = 0.7f))
+        onClick = onClick
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -654,13 +634,12 @@ private fun EmptyOrPermissionCard(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
+        LiquidGlassCard(
             modifier = Modifier
                 .widthIn(max = 460.dp)
                 .fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
-            color = SurfaceCard,
-            border = BorderStroke(0.5.dp, SoftOutlineVariant)
+            elevated = true
         ) {
             Column(
                 modifier = Modifier.padding(22.dp),
@@ -689,23 +668,21 @@ private fun EmptyOrPermissionCard(
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(18.dp))
-                Button(
+                LiquidGlassButton(
                     onClick = onPrimaryClick,
+                    prominent = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
                         .testTag(primaryTag)
                 ) {
                     Text(primaryLabel)
                 }
                 if (secondaryLabel != null && onSecondaryClick != null) {
                     Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedButton(
+                    LiquidGlassButton(
                         onClick = onSecondaryClick,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        border = BorderStroke(1.dp, SoftOutlineVariant)
+                        prominent = false,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.FolderOpen,

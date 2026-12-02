@@ -7,9 +7,11 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AudioLabPreset
 import com.example.model.AudioMixerState
 import com.example.model.EqualizerPreset
 import com.example.ui.theme.KyoutifyAccentTheme
@@ -49,6 +51,15 @@ class MixerPreferencesDataStore(private val context: Context) {
         val ACCENT_THEME = stringPreferencesKey("accent_theme")
         val DYNAMIC_ARTWORK_THEME = booleanPreferencesKey("dynamic_artwork_theme")
         val BLACKLISTED_FOLDERS = stringSetPreferencesKey("blacklisted_folders")
+        val PROFILE_ALIAS = stringPreferencesKey("profile_alias")
+        val PROFILE_BIO = stringPreferencesKey("profile_bio")
+        val PROFILE_SIGNATURE_TRACK_ID = longPreferencesKey("profile_signature_track_id")
+        val PROFILE_DAILY_GOAL_MIN = intPreferencesKey("profile_daily_goal_min")
+        val VOCAL_REDUCTION = floatPreferencesKey("vocal_reduction")
+        val AUDIO_LAB_PRESET = stringPreferencesKey("audio_lab_preset")
+        val REVERB_AMOUNT = floatPreferencesKey("reverb_amount")
+        val SPATIAL_8D_AMOUNT = floatPreferencesKey("spatial_8d_amount")
+        val VINYL_WARMTH_AMOUNT = floatPreferencesKey("vinyl_warmth_amount")
     }
 
     val mixerSettingsFlow: Flow<AudioMixerState> = context.mixerDataStore.data.map { prefs ->
@@ -63,6 +74,10 @@ class MixerPreferencesDataStore(private val context: Context) {
         val theme = KyoutifyAccentTheme.entries.firstOrNull { it.name == themeName }
             ?: KyoutifyAccentTheme.SAGE
 
+        val labPresetName = prefs[Keys.AUDIO_LAB_PRESET] ?: AudioLabPreset.NORMAL.name
+        val labPreset = AudioLabPreset.entries.firstOrNull { it.name == labPresetName }
+            ?: AudioLabPreset.NORMAL
+
         AudioMixerState(
             eqEnabled = prefs[Keys.EQ_ENABLED] ?: true,
             selectedPreset = preset,
@@ -74,6 +89,10 @@ class MixerPreferencesDataStore(private val context: Context) {
             virtualizerStrength = prefs[Keys.VIRTUALIZER] ?: 0,
             playbackSpeed = prefs[Keys.SPEED] ?: 1.0f,
             playbackPitch = prefs[Keys.PITCH] ?: 1.0f,
+            audioLabPreset = labPreset,
+            reverbAmount = (prefs[Keys.REVERB_AMOUNT] ?: 0f).coerceIn(0f, 1f),
+            spatial8dAmount = (prefs[Keys.SPATIAL_8D_AMOUNT] ?: 0f).coerceIn(0f, 1f),
+            vinylWarmthAmount = (prefs[Keys.VINYL_WARMTH_AMOUNT] ?: 0f).coerceIn(0f, 1f),
             autoLevelEnabled = prefs[Keys.AUTO_LEVEL] ?: false,
             replayGainEnabled = prefs[Keys.REPLAY_GAIN_ENABLED] ?: true,
             replayGainPreampDb = prefs[Keys.REPLAY_GAIN_PREAMP] ?: 0f,
@@ -89,7 +108,12 @@ class MixerPreferencesDataStore(private val context: Context) {
             ambientVinylVolume = prefs[Keys.AMBIENT_VINYL] ?: 0f,
             accentTheme = theme,
             dynamicArtworkThemeEnabled = prefs[Keys.DYNAMIC_ARTWORK_THEME] ?: true,
-            blacklistedFolders = prefs[Keys.BLACKLISTED_FOLDERS] ?: emptySet()
+            blacklistedFolders = prefs[Keys.BLACKLISTED_FOLDERS] ?: emptySet(),
+            profileAlias = prefs[Keys.PROFILE_ALIAS] ?: "",
+            profileBio = prefs[Keys.PROFILE_BIO] ?: "Menikmati detail suara tanpa tergesa.",
+            profileSignatureTrackId = prefs[Keys.PROFILE_SIGNATURE_TRACK_ID]?.takeIf { it != 0L },
+            profileDailyGoalMinutes = (prefs[Keys.PROFILE_DAILY_GOAL_MIN] ?: 50).coerceIn(10, 300),
+            vocalReductionAmount = (prefs[Keys.VOCAL_REDUCTION] ?: 0f).coerceIn(0f, 1f)
         )
     }
 
@@ -121,6 +145,19 @@ class MixerPreferencesDataStore(private val context: Context) {
             prefs[Keys.ACCENT_THEME] = state.accentTheme.name
             prefs[Keys.DYNAMIC_ARTWORK_THEME] = state.dynamicArtworkThemeEnabled
             prefs[Keys.BLACKLISTED_FOLDERS] = state.blacklistedFolders
+            prefs[Keys.PROFILE_ALIAS] = state.profileAlias
+            prefs[Keys.PROFILE_BIO] = state.profileBio
+            if (state.profileSignatureTrackId != null) {
+                prefs[Keys.PROFILE_SIGNATURE_TRACK_ID] = state.profileSignatureTrackId
+            } else {
+                prefs.remove(Keys.PROFILE_SIGNATURE_TRACK_ID)
+            }
+            prefs[Keys.PROFILE_DAILY_GOAL_MIN] = state.profileDailyGoalMinutes
+            prefs[Keys.VOCAL_REDUCTION] = state.vocalReductionAmount
+            prefs[Keys.AUDIO_LAB_PRESET] = state.audioLabPreset.name
+            prefs[Keys.REVERB_AMOUNT] = state.reverbAmount
+            prefs[Keys.SPATIAL_8D_AMOUNT] = state.spatial8dAmount
+            prefs[Keys.VINYL_WARMTH_AMOUNT] = state.vinylWarmthAmount
         }
     }
 }

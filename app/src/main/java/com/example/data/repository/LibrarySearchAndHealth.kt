@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import com.example.model.Track
+import java.text.Normalizer
 import kotlin.math.min
 
 data class DuplicateGroup(
@@ -23,69 +24,173 @@ data class M3uEntry(
 
 object LibrarySearchAndM3u {
 
+    private val combiningMarksRegex = Regex("""\p{InCombiningDiacriticalMarks}+""")
+    private val separatorRegex = Regex("""[\s\-_•.,()/\\\[\]:;'"!?]+""")
+
+    private fun normalizeText(raw: String): String {
+        val decomposed = Normalizer.normalize(raw.trim().lowercase(), Normalizer.Form.NFD)
+        return combiningMarksRegex.replace(decomposed, "")
+    }
+
     /**
      * Returns a relevance score >= 0 if matched, or -1 if not matched.
-     * Supports exact substring, fuzzy subsequence, and small-typo token similarity.
+     * Prioritizes exact/prefix/word-start matches, then exact substrings,
+     * punctuation-insensitive matches, tight Damerau-Levenshtein typos,
+     * and constrained initials/subsequence matches.
      */
     fun fuzzyMatchScore(queryRaw: String, targetRaw: String): Int {
-        val query = queryRaw.trim().lowercase()
-        val target = targetRaw.trim().lowercase()
+        val query = normalizeText(queryRaw)
+        val target = normalizeText(targetRaw)
         if (query.isEmpty()) return 100
         if (target.isEmpty()) return -1
 
-        if (target.contains(query)) {
-            return if (target.startsWith(query)) 100 else 85
+        if (target == query) return 120
+        if (target.startsWith(query)) return 105
+
+        val tTokens = target.split(separatorRegex).filter { it.isNotBlank() }
+        if (tTokens.any { it.startsWith(query) }) {
+            return 95
         }
 
-        // Token-by-token typo tolerance (Levenshtein distance <= 1 for short, <= 2 for 4+ chars)
-        val qTokens = query.split(Regex("""\s+""")).filter { it.length >= 2 }
-        val tTokens = target.split(Regex("""[\s\-_•.,()]+""")).filter { it.isNotBlank() }
+        if (target.contains(query)) {
+            return 85
+        }
+
+        // Handle punctuation differences like "lofi" <-> "Lo-Fi"
+        val compactQ = query.replace(separatorRegex, "")
+        val compactT = target.replace(separatorRegex, "")
+        if (compactQ.length >= 2 && compactT.contains(compactQ)) {
+            return if (compactT.startsWith(compactQ)) 92 else 82
+        }
+
+        // Token-by-token typo tolerance (Damerau-Levenshtein handles swapped letters at distance 1)
+        val qTokens = query.split(separatorRegex).filter { it.isNotBlank() }
         if (qTokens.isNotEmpty() && tTokens.isNotEmpty()) {
+            var tokenScoreSum = 0
             val allTokensMatched = qTokens.all { qt ->
-                val maxDist = if (qt.length >= 4) 2 else 1
-                tTokens.any { tt ->
-                    tt.contains(qt) ||
-                        levenshtein(qt, tt) <= maxDist ||
-                        (tt.length > qt.length + 1 && levenshtein(qt, tt.take(qt.length + 1)) <= maxDist)
+                val maxDist = when {
+                    qt.length <= 2 -> 0
+                    qt.length <= 5 -> 1
+                    else -> 2
+                }
+                var bestForToken = -1
+                for (tt in tTokens) {
+                    val s = when {
+                        tt == qt -> 78
+                        tt.startsWith(qt) -> 74
+                        qt.length >= 3 && tt.contains(qt) -> 68
+                        maxDist > 0 && kotlin.math.abs(tt.length - qt.length) <= maxDist -> {
+                            val d = damerauLevenshtein(qt, tt)
+                            if (d <= maxDist) 66 - (d * 8) else -1
+                        }
+                        else -> -1
+                    }
+                    if (s > bestForToken) bestForToken = s
+                }
+                if (bestForToken >= 0) {
+                    tokenScoreSum += bestForToken
+                    true
+                } else {
+                    false
                 }
             }
-            if (allTokensMatched) return 70
+            if (allTokensMatched) {
+                return (tokenScoreSum / qTokens.size).coerceIn(52, 80)
+            }
         }
 
-        // Ordered subsequence match for queries >= 3 chars (e.g. "yrnkkr" -> "yoru ni kakeru")
-        val compactQ = query.replace(" ", "")
-        if (compactQ.length >= 3 && isSubsequence(compactQ, target)) {
-            return 50
+        // Tight ordered subsequence match for >= 4 chars (e.g. "yrnkkr" -> "yoru ni kakeru")
+        if (compactQ.length >= 4 && isBoundedSubsequence(compactQ, target)) {
+            return 45
         }
 
         return -1
     }
 
-    private fun isSubsequence(needle: String, haystack: String): Boolean {
-        var ni = 0
-        var hi = 0
-        while (ni < needle.length && hi < haystack.length) {
-            if (needle[ni] == haystack[hi]) ni++
-            hi++
+    /**
+     * Scores a track across title, artist, album, folder, genre, mood tags,
+     * combined metadata (for cross-field queries like "YOASOBI Idol"), and lyrics.
+     */
+    fun scoreTrackMatch(
+        queryRaw: String,
+        track: Track,
+        lyricText: String? = null
+    ): Int {
+        val q = normalizeText(queryRaw)
+        if (q.isEmpty()) return 100
+
+        val titleScore = fuzzyMatchScore(q, track.title).let { if (it >= 0) it + 25 else -1 }
+        val artistScore = fuzzyMatchScore(q, track.artist).let { if (it >= 0) it + 18 else -1 }
+        val albumScore = fuzzyMatchScore(q, track.album).let { if (it >= 0) it + 8 else -1 }
+        val genreScore = track.genre?.let { fuzzyMatchScore(q, it) }?.let { if (it >= 0) it + 6 else -1 } ?: -1
+        val moodScore = track.moodTags
+            .map { fuzzyMatchScore(q, it) }
+            .maxOrNull()
+            ?.let { if (it >= 0) it + 10 else -1 } ?: -1
+        val folderScore = fuzzyMatchScore(q, track.folderName)
+
+        val combinedMeta = "${track.title} ${track.artist} ${track.album}"
+        val combinedScore = fuzzyMatchScore(q, combinedMeta).let { if (it >= 0) it + 4 else -1 }
+
+        val lyricHit = if (q.length >= 2 && !lyricText.isNullOrBlank() && normalizeText(lyricText).contains(q)) {
+            60
+        } else {
+            -1
         }
-        return ni == needle.length
+
+        return maxOf(
+            titleScore,
+            artistScore,
+            albumScore,
+            genreScore,
+            moodScore,
+            folderScore,
+            combinedScore,
+            lyricHit
+        )
     }
 
-    private fun levenshtein(a: String, b: String): Int {
+    private fun isBoundedSubsequence(needle: String, haystack: String): Boolean {
+        var ni = 0
+        var hi = 0
+        var firstMatch = -1
+        var lastMatch = -1
+        while (ni < needle.length && hi < haystack.length) {
+            if (needle[ni] == haystack[hi]) {
+                if (firstMatch == -1) firstMatch = hi
+                lastMatch = hi
+                ni++
+            }
+            hi++
+        }
+        if (ni != needle.length) return false
+        val span = lastMatch - firstMatch + 1
+        return span <= (needle.length * 3 + 8)
+    }
+
+    private fun damerauLevenshtein(a: String, b: String): Int {
         if (a == b) return 0
         if (a.isEmpty()) return b.length
         if (b.isEmpty()) return a.length
-        val prev = IntArray(b.length + 1) { it }
-        val curr = IntArray(b.length + 1)
-        for (i in 1..a.length) {
-            curr[0] = i
-            for (j in 1..b.length) {
+        val n = a.length
+        val m = b.length
+        val dp = Array(n + 1) { IntArray(m + 1) }
+        for (i in 0..n) dp[i][0] = i
+        for (j in 0..m) dp[0][j] = j
+        for (i in 1..n) {
+            for (j in 1..m) {
                 val cost = if (a[i - 1] == b[j - 1]) 0 else 1
-                curr[j] = min(min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
+                var best = min(
+                    min(dp[i - 1][j] + 1, dp[i][j - 1] + 1),
+                    dp[i - 1][j - 1] + cost
+                )
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                    best = min(best, dp[i - 2][j - 2] + 1)
+                }
+                dp[i][j] = best
             }
-            System.arraycopy(curr, 0, prev, 0, prev.size)
         }
-        return prev[b.length]
+        return dp[n][m]
     }
 
     fun findDuplicateGroups(tracks: List<Track>): List<DuplicateGroup> {

@@ -21,15 +21,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,9 +41,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,13 +54,18 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.auth.GoogleAccount
+import com.example.data.repository.DaylistMix
+import com.example.model.AudioLabPreset
 import com.example.model.OnlineTrack
 import com.example.model.PlaylistSummary
 import com.example.model.Track
 import com.example.ui.components.KyoutifyAlbumArt
 import com.example.ui.components.KyoutifyIcons
+import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.LiquidGlassPill
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.SoftOutlineVariant
-import com.example.ui.theme.SurfaceCard
 import com.example.ui.theme.SurfaceElevated
 import java.util.Calendar
 
@@ -69,9 +75,18 @@ private enum class SpotlightMode(val label: String) {
     FAVORITES("Disukai")
 }
 
+private data class PreparedMix(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val artworkUri: String?,
+    val tintIndex: Long,
+    val tracks: List<Track>
+)
+
 /**
- * Beranda bergaya katalog musik: sapaan personal, deretan kartu horizontal,
- * akses cepat, dan rekomendasi lagu online.
+ * Beranda Liquid Glass Kyoutify: hero kaca transparan dengan akses Paspor Sonic & Sonic Blend,
+ * Lab Suara Instan 1-ketuk, Daylist adaptif, sorotan lokal, dan katalog online Internet Archive.
  */
 @Composable
 fun HomeScreen(
@@ -81,11 +96,16 @@ fun HomeScreen(
     mostPlayed: List<Track>,
     favoriteIds: Set<Long>,
     onlineTracks: List<OnlineTrack>,
+    resolvingOnlineId: String?,
     isLoadingOnline: Boolean,
     onlineError: String?,
     account: GoogleAccount?,
+    profileAlias: String,
     currentTrackId: Long?,
     isPlaying: Boolean,
+    daylistMix: DaylistMix? = null,
+    activeAudioLabPreset: AudioLabPreset = AudioLabPreset.NORMAL,
+    onSelectAudioLabPreset: (AudioLabPreset) -> Unit = {},
     onPlayTrack: (Track) -> Unit,
     onPlayTrackList: (List<Track>) -> Unit,
     onPlayOnline: (OnlineTrack) -> Unit,
@@ -95,7 +115,7 @@ fun HomeScreen(
     onOpenMixer: () -> Unit,
     onOpenExplore: () -> Unit,
     onReloadOnline: () -> Unit,
-    onAccountClick: () -> Unit,
+    onOpenProfile: () -> Unit,
     bottomContentPadding: Dp,
     modifier: Modifier = Modifier
 ) {
@@ -112,8 +132,77 @@ fun HomeScreen(
             SpotlightMode.FAVORITES -> allTracks.filter { it.id in favoriteIds }
         }.take(14)
     }
+
+    val preparedMixes = remember(allTracks, favoriteIds) {
+        val moodSpecs = listOf(
+            "Fokus" to setOf("Hujan", "Fokus", "Larut Malam"),
+            "Santai" to setOf("Santai", "Nostalgia"),
+            "Semangat" to setOf("Semangat", "Pagi")
+        )
+        val moodMixes = moodSpecs.mapIndexedNotNull { index, (title, tags) ->
+            val matched = allTracks.filter { track -> track.moodTags.any { it in tags } }
+            if (matched.isEmpty()) null
+            else PreparedMix(
+                key = "mood_$title",
+                title = title,
+                subtitle = "${matched.size} lagu suasana",
+                artworkUri = matched.firstOrNull { it.artworkUri != null }?.artworkUri,
+                tintIndex = index + 20L,
+                tracks = matched
+            )
+        }
+        if (moodMixes.isNotEmpty() || playlists.isNotEmpty()) {
+            moodMixes
+        } else {
+            buildList {
+                val favTracks = allTracks.filter { it.id in favoriteIds }
+                if (favTracks.isNotEmpty()) {
+                    add(
+                        PreparedMix(
+                            key = "auto_fav",
+                            title = "Lagu Pilihanmu",
+                            subtitle = "${favTracks.size} lagu favorit",
+                            artworkUri = favTracks.firstOrNull { it.artworkUri != null }?.artworkUri,
+                            tintIndex = 1L,
+                            tracks = favTracks
+                        )
+                    )
+                }
+                val hiResTracks = allTracks.filter { it.isHiRes || it.formatLabel in setOf("FLAC", "WAV", "ALAC") }
+                if (hiResTracks.isNotEmpty()) {
+                    add(
+                        PreparedMix(
+                            key = "auto_hires",
+                            title = "Koleksi Hi-Res",
+                            subtitle = "${hiResTracks.size} trek audio detail",
+                            artworkUri = hiResTracks.firstOrNull { it.artworkUri != null }?.artworkUri,
+                            tintIndex = 2L,
+                            tracks = hiResTracks
+                        )
+                    )
+                }
+                if (allTracks.isNotEmpty()) {
+                    add(
+                        PreparedMix(
+                            key = "auto_shuffle",
+                            title = "Mix Harian",
+                            subtitle = "${allTracks.size} lagu di perangkat",
+                            artworkUri = allTracks.firstOrNull { it.artworkUri != null }?.artworkUri,
+                            tintIndex = 3L,
+                            tracks = allTracks
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     val newTracks = remember(allTracks) { allTracks.sortedByDescending { it.dateAdded }.take(5) }
     val greeting = remember { greetingOfDay() }
+    val displayFirstName = remember(profileAlias, account) {
+        profileAlias.trim().takeIf { it.isNotBlank() }?.substringBefore(' ')
+            ?: account?.displayName?.substringBefore(' ')
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -121,45 +210,35 @@ fun HomeScreen(
             start = 18.dp,
             end = 18.dp,
             top = 8.dp,
-            bottom = bottomContentPadding + 88.dp
+            bottom = bottomContentPadding + 24.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
+        // Liquid Glass Hero Header + Paspor Sonic entry
         item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f),
-                border = BorderStroke(0.5.dp, SoftOutlineVariant)
+            LiquidGlassCard(
+                shape = RoundedCornerShape(28.dp),
+                elevated = true,
+                tintColor = MaterialTheme.colorScheme.primary
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                                    androidx.compose.ui.graphics.Color.Transparent
-                                )
-                            )
-                        )
-                        .padding(18.dp)
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = greeting,
-                                style = MaterialTheme.typography.labelLarge,
+                                text = if (account != null) "KYOUTIFY // PASPOR CLOUD" else "KYOUTIFY // RUANG DENGAR",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = account?.displayName?.substringBefore(' ')?.let { "$greeting, $it" }
-                                    ?: greeting,
+                                text = displayFirstName?.let { "$greeting, $it" } ?: greeting,
                                 style = MaterialTheme.typography.displaySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = "Cerita baik dimulai dari satu lagu.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -169,33 +248,130 @@ fun HomeScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         AccountAvatar(
                             account = account,
-                            onClick = onAccountClick
+                            alias = profileAlias,
+                            onClick = onOpenProfile
                         )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (allTracks.isNotEmpty()) {
+                            LiquidGlassButton(
+                                onClick = { onPlayTrackList(allTracks) },
+                                prominent = true,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shuffle,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Putar Acak",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        LiquidGlassPill(
+                            selected = true,
+                            onClick = onOpenProfile,
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.testTag("home_paspor_chip")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = KyoutifyIcons.BlendOrbit,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (allTracks.isEmpty()) "Paspor & Sonic Blend" else "Paspor",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
+        if (daylistMix != null && daylistMix.tracks.isNotEmpty()) {
+            item {
+                DaylistBannerCard(
+                    daylist = daylistMix,
+                    onPlay = { onPlayTrackList(daylistMix.tracks) }
+                )
+            }
+        }
+
+        // Lab Suara Instan (Quick 1-Tap DSP Preset Row)
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SpotlightMode.entries.forEach { mode ->
-                    val selected = mode == selectedSpotlight
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (selected) MaterialTheme.colorScheme.primary else SurfaceCard,
-                        border = BorderStroke(0.5.dp, SoftOutlineVariant),
-                        modifier = Modifier.clickable { selectedSpotlight = mode }
-                    ) {
-                        Text(
-                            text = mode.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                        )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionTitle(
+                    title = "Lab Suara Instan",
+                    subtitle = "Ubah nuansa audio real-time dengan satu sentuhan",
+                    actionLabel = "Studio",
+                    onAction = onOpenMixer
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp)
+                ) {
+                    val presets = AudioLabPreset.entries.filter { it != AudioLabPreset.CUSTOM }
+                    items(presets, key = { it.name }) { preset ->
+                        val selected = activeAudioLabPreset == preset
+                        val icon = when (preset) {
+                            AudioLabPreset.NORMAL -> Icons.Rounded.GraphicEq
+                            AudioLabPreset.SLOWED_REVERB -> Icons.Rounded.AutoAwesome
+                            AudioLabPreset.SPATIAL_8D -> KyoutifyIcons.SpatialWave
+                            AudioLabPreset.VINYL_WARMTH -> KyoutifyIcons.VinylLab
+                            AudioLabPreset.NIGHTCORE -> Icons.Rounded.Speed
+                            AudioLabPreset.CUSTOM -> Icons.Rounded.GraphicEq
+                        }
+                        LiquidGlassPill(
+                            selected = selected,
+                            onClick = { onSelectAudioLabPreset(preset) },
+                            accentColor = if (preset == AudioLabPreset.SLOWED_REVERB) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            modifier = Modifier.testTag("home_lab_pill_${preset.name.lowercase()}")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = preset.displayName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -203,12 +379,34 @@ fun HomeScreen(
 
         if (spotlightTracks.isNotEmpty()) {
             item {
-                SectionTitle(
-                    title = selectedSpotlight.label,
-                    subtitle = "Lagu dari koleksi Kyoutify kamu",
-                    actionLabel = "Koleksi",
-                    onAction = onOpenLibrary
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionTitle(
+                        title = "Sorotan Pilihan",
+                        subtitle = "Koleksi yang paling sering menemanimu",
+                        actionLabel = "Koleksi",
+                        onAction = onOpenLibrary
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 2.dp)
+                    ) {
+                        items(SpotlightMode.entries, key = { it.name }) { mode ->
+                            val selected = mode == selectedSpotlight
+                            LiquidGlassPill(
+                                selected = selected,
+                                onClick = { selectedSpotlight = mode }
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
             }
             item {
                 LazyRow(
@@ -227,44 +425,34 @@ fun HomeScreen(
             }
         }
 
-        item {
-            SectionTitle(
-                title = "Dibuat untukmu",
-                subtitle = "Campuran dari playlist dan mood harian",
-                actionLabel = "Playlist",
-                onAction = onOpenPlaylists
-            )
-        }
-        item {
-            val mixes = listOf(
-                "Fokus" to "Hujan • Fokus • Larut Malam",
-                "Santai" to "Santai • Nostalgia",
-                "Semangat" to "Semangat • Pagi"
-            )
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(playlists.take(6)) { playlist ->
-                    MixCard(
-                        title = playlist.name,
-                        subtitle = "${playlist.trackCount} lagu",
-                        artworkUri = playlist.coverArtworkUri,
-                        tintIndex = playlist.id,
-                        onClick = { onOpenPlaylist(playlist.id) }
-                    )
-                }
-                mixes.forEachIndexed { index, mix ->
-                    val tracks = allTracks.filter { track ->
-                        mix.second.split(" • ").any { tag -> tag in track.moodTags }
+        if (playlists.isNotEmpty() || preparedMixes.isNotEmpty()) {
+            item {
+                SectionTitle(
+                    title = "Dibuat untukmu",
+                    subtitle = "Campuran dari playlist dan mood harian",
+                    actionLabel = "Playlist",
+                    onAction = onOpenPlaylists
+                )
+            }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(playlists.take(6), key = { "pl_${it.id}" }) { playlist ->
+                        MixCard(
+                            title = playlist.name,
+                            subtitle = "${playlist.trackCount} lagu",
+                            artworkUri = playlist.coverArtworkUri,
+                            tintIndex = playlist.id,
+                            onClick = { onOpenPlaylist(playlist.id) }
+                        )
                     }
-                    if (tracks.isNotEmpty()) {
-                        item {
-                            MixCard(
-                                title = mix.first,
-                                subtitle = "${tracks.size} lagu untuk mood ini",
-                                artworkUri = tracks.firstOrNull { it.artworkUri != null }?.artworkUri,
-                                tintIndex = index + 20L,
-                                onClick = { onPlayTrackList(tracks) }
-                            )
-                        }
+                    items(preparedMixes, key = { it.key }) { mix ->
+                        MixCard(
+                            title = mix.title,
+                            subtitle = mix.subtitle,
+                            artworkUri = mix.artworkUri,
+                            tintIndex = mix.tintIndex,
+                            onClick = { onPlayTrackList(mix.tracks) }
+                        )
                     }
                 }
             }
@@ -273,7 +461,7 @@ fun HomeScreen(
         item {
             SectionTitle(
                 title = "Lagu dari Internet",
-                subtitle = "Internet Archive • tanpa API key & tanpa kuota harian",
+                subtitle = "Internet Archive • streaming gratis bebas kuota",
                 actionLabel = "Jelajahi",
                 onAction = onOpenExplore
             )
@@ -300,21 +488,25 @@ fun HomeScreen(
                 onlineError != null && onlineTracks.isEmpty() -> {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = onlineError.orEmpty(),
+                            text = onlineError,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
-                        OutlinedButton(onClick = onReloadOnline) {
+                        LiquidGlassButton(
+                            onClick = onReloadOnline,
+                            prominent = false
+                        ) {
                             Text("Coba lagi")
                         }
                     }
                 }
                 onlineTracks.isEmpty() -> {
                     Text(
-                        text = "Belum ada lagu online. Buka Jelajahi untuk memuat katalog.",
+                        text = "Belum ada lagu online. Buka Online untuk memuat katalog.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -322,26 +514,14 @@ fun HomeScreen(
                 else -> {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(onlineTracks.take(10), key = { it.identifier + it.title }) { track ->
-                            OnlineCard(track = track, onClick = { onPlayOnline(track) })
+                            OnlineCard(
+                                track = track,
+                                isResolving = resolvingOnlineId == track.identifier,
+                                onClick = { onPlayOnline(track) }
+                            )
                         }
                     }
                 }
-            }
-        }
-
-        item {
-            SectionTitle(title = "Akses cepat", subtitle = "Semua sudut Kyoutify dalam satu ketukan")
-        }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickAccessRow(
-                    first = QuickTile("Koleksi", "Lagu di perangkat", Icons.Rounded.History, onOpenLibrary),
-                    second = QuickTile("Playlist", "Susunan favoritmu", Icons.Rounded.Favorite, onOpenPlaylists)
-                )
-                QuickAccessRow(
-                    first = QuickTile("Jelajahi", "Lagu online gratis", KyoutifyIcons.CloudFetch, onOpenExplore),
-                    second = QuickTile("Mixer & EQ", "Atur suara sesuai selera", Icons.Rounded.Equalizer, onOpenMixer)
-                )
             }
         }
 
@@ -350,13 +530,10 @@ fun HomeScreen(
                 SectionTitle(title = "Baru ditambahkan", subtitle = "Segar dari koleksimu")
             }
             items(newTracks, key = { it.id }) { track ->
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onPlayTrack(track) },
-                    shape = RoundedCornerShape(16.dp),
-                    color = SurfaceCard.copy(alpha = 0.8f),
-                    border = BorderStroke(0.5.dp, SoftOutlineVariant)
+                LiquidGlassCard(
+                    shape = RoundedCornerShape(18.dp),
+                    onClick = { onPlayTrack(track) },
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier.padding(10.dp),
@@ -399,34 +576,56 @@ fun HomeScreen(
 }
 
 @Composable
-private fun AccountAvatar(account: GoogleAccount?, onClick: () -> Unit) {
+private fun AccountAvatar(
+    account: GoogleAccount?,
+    alias: String,
+    onClick: () -> Unit
+) {
     val context = LocalContext.current
-    val fallback = painterResource(id = R.drawable.ic_kyoutify_foreground)
+    val fallback = painterResource(id = R.drawable.ic_kyoutify_emblem)
     Surface(
         shape = CircleShape,
-        color = SurfaceElevated,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        color = SurfaceElevated.copy(alpha = 0.72f),
+        border = BorderStroke(
+            1.4.dp,
+            Brush.linearGradient(
+                listOf(Color.White.copy(alpha = 0.5f), MaterialTheme.colorScheme.primary)
+            )
+        ),
         modifier = Modifier
-            .size(52.dp)
+            .size(54.dp)
+            .clip(CircleShape)
             .clickable(onClick = onClick)
+            .testTag("home_profile_avatar_button")
     ) {
         Box(contentAlignment = Alignment.Center) {
-            if (account?.photoUrl != null) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(account.photoUrl).crossfade(true).build(),
-                    contentDescription = "Foto profil ${account.displayName}",
-                    placeholder = fallback,
-                    error = fallback,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(52.dp).clip(CircleShape)
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.Person,
-                    contentDescription = "Akun Google",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(26.dp)
-                )
+            when {
+                account?.photoUrl != null -> {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context).data(account.photoUrl).crossfade(true).build(),
+                        contentDescription = "Buka Profil ${account.displayName}",
+                        placeholder = fallback,
+                        error = fallback,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(54.dp).clip(CircleShape)
+                    )
+                }
+                alias.isNotBlank() -> {
+                    Text(
+                        text = alias.trim().take(2).uppercase(),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                else -> {
+                    Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = "Buka Profil Pendengar",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
             }
         }
     }
@@ -463,7 +662,10 @@ private fun SectionTitle(
                 text = actionLabel,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable(onClick = onAction)
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 8.dp, vertical = 10.dp)
             )
         }
     }
@@ -476,136 +678,23 @@ private fun SpotlightTrackCard(
     isPlaying: Boolean,
     onClick: () -> Unit
 ) {
-    Column(modifier = Modifier.width(132.dp).clickable(onClick = onClick)) {
-        Box {
-            KyoutifyAlbumArt(
-                artworkUri = track.artworkUri,
-                contentDescription = "Sampul ${track.title}",
-                size = 132.dp,
-                shape = RoundedCornerShape(18.dp)
-            )
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp)
-                    .size(34.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "Putar ${track.title}",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = track.title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            text = if (isCurrent && isPlaying) "Sedang diputar" else track.artist,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun MixCard(
-    title: String,
-    subtitle: String,
-    artworkUri: String?,
-    tintIndex: Long,
-    onClick: () -> Unit
-) {
-    val palettes = listOf(
-        MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.primary,
-        MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.secondary,
-        MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.tertiary
-    )
-    val colors = palettes[(tintIndex.coerceAtLeast(0) % palettes.size.toLong()).toInt()]
-    Surface(
-        modifier = Modifier
-            .size(width = 168.dp, height = 202.dp)
-            .clickable(onClick = onClick),
+    LiquidGlassCard(
         shape = RoundedCornerShape(20.dp),
-        color = colors.first.copy(alpha = 0.85f),
-        border = BorderStroke(0.5.dp, SoftOutlineVariant)
+        onClick = onClick,
+        modifier = Modifier.width(142.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(colors.first, SurfaceCard)))
-                .padding(14.dp)
-        ) {
-            KyoutifyAlbumArt(
-                artworkUri = artworkUri,
-                contentDescription = null,
-                size = 96.dp,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
-            Column(
-                modifier = Modifier.align(Alignment.BottomStart),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun OnlineCard(track: OnlineTrack, onClick: () -> Unit) {
-    val context = LocalContext.current
-    val fallback = painterResource(id = R.drawable.img_default_album_art)
-    Column(modifier = Modifier.width(132.dp).clickable(onClick = onClick)) {
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = SurfaceElevated,
-            border = BorderStroke(0.5.dp, SoftOutlineVariant)
-        ) {
+        Column(modifier = Modifier.padding(8.dp)) {
             Box {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(track.artworkUrl)
-                        .crossfade(true)
-                        .build(),
+                KyoutifyAlbumArt(
+                    artworkUri = track.artworkUri,
                     contentDescription = "Sampul ${track.title}",
-                    placeholder = fallback,
-                    error = fallback,
-                    fallback = fallback,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(132.dp).clip(RoundedCornerShape(18.dp))
+                    size = 126.dp,
+                    shape = RoundedCornerShape(14.dp)
                 )
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(8.dp)
@@ -621,73 +710,72 @@ private fun OnlineCard(track: OnlineTrack, onClick: () -> Unit) {
                     }
                 }
             }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = track.title,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            text = track.artist,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-data class QuickTile(
-    val title: String,
-    val subtitle: String,
-    val icon: ImageVector,
-    val onClick: () -> Unit
-)
-
-@Composable
-private fun QuickAccessRow(first: QuickTile, second: QuickTile) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        QuickAccessTile(tile = first, modifier = Modifier.weight(1f))
-        QuickAccessTile(tile = second, modifier = Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun QuickAccessTile(tile: QuickTile, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier
-            .height(86.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = tile.onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = SurfaceCard,
-        border = BorderStroke(0.5.dp, SoftOutlineVariant)
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = tile.icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
+            Text(
+                text = if (isCurrent && isPlaying) "Sedang diputar" else track.artist,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun MixCard(
+    title: String,
+    subtitle: String,
+    artworkUri: String?,
+    tintIndex: Long,
+    onClick: () -> Unit
+) {
+    val palettes = listOf(
+        MaterialTheme.colorScheme.primary,
+        MaterialTheme.colorScheme.secondary,
+        MaterialTheme.colorScheme.tertiary
+    )
+    val accent = palettes[(tintIndex.coerceAtLeast(0) % palettes.size.toLong()).toInt()]
+    LiquidGlassCard(
+        modifier = Modifier.width(164.dp),
+        shape = RoundedCornerShape(22.dp),
+        tintColor = accent,
+        onClick = onClick
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            KyoutifyAlbumArt(
+                artworkUri = artworkUri,
+                contentDescription = null,
+                size = 112.dp,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = tile.title,
-                    style = MaterialTheme.typography.titleSmall,
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = tile.subtitle,
+                    text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -696,9 +784,160 @@ private fun QuickAccessTile(tile: QuickTile, modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+private fun OnlineCard(
+    track: OnlineTrack,
+    isResolving: Boolean,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val fallback = painterResource(id = R.drawable.img_default_album_art)
+    LiquidGlassCard(
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.width(142.dp),
+        onClick = if (!isResolving) onClick else null
+    ) {
+        Column(modifier = Modifier.padding(8.dp)) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = SurfaceElevated,
+                border = BorderStroke(
+                    if (isResolving) 1.5.dp else 0.5.dp,
+                    if (isResolving) MaterialTheme.colorScheme.primary else SoftOutlineVariant
+                )
+            ) {
+                Box {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(track.artworkUrl)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = "Sampul ${track.title}",
+                        placeholder = fallback,
+                        error = fallback,
+                        fallback = fallback,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(126.dp).clip(RoundedCornerShape(14.dp))
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp)
+                            .size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (isResolving) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Putar ${track.title}",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = if (isResolving) "Menyiapkan stream…" else track.artist,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (isResolving) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+
+
 private fun greetingOfDay(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
     in 5..10 -> "Selamat pagi"
     in 11..14 -> "Selamat siang"
     in 15..17 -> "Selamat sore"
     else -> "Selamat malam"
+}
+
+@Composable
+private fun DaylistBannerCard(
+    daylist: DaylistMix,
+    onPlay: () -> Unit
+) {
+    LiquidGlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_daylist_card"),
+        shape = RoundedCornerShape(24.dp),
+        tintColor = MaterialTheme.colorScheme.secondary,
+        onClick = onPlay
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            KyoutifyAlbumArt(
+                artworkUri = daylist.tracks.firstOrNull { it.artworkUri != null }?.artworkUri,
+                contentDescription = "Sampul ${daylist.title}",
+                size = 64.dp,
+                shape = RoundedCornerShape(14.dp)
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "DAYLIST • ${daylist.timeTag}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Text(
+                    text = daylist.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = daylist.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondary,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)),
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "Putar ${daylist.title}",
+                        tint = MaterialTheme.colorScheme.onSecondary
+                    )
+                }
+            }
+        }
+    }
 }

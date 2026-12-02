@@ -3,8 +3,6 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,41 +12,40 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -58,9 +55,15 @@ import com.example.R
 import com.example.data.repository.OnlineSort
 import com.example.model.OnlineTrack
 import com.example.model.formatDuration
-import com.example.ui.theme.SoftOutlineVariant
+import com.example.ui.components.LiquidGlassBox
+import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.LiquidGlassIconButton
+import com.example.ui.components.LiquidGlassPill
+import com.example.ui.components.LiquidGlassTextField
+import com.example.ui.theme.TextPrimary
 
-/** Halaman katalog lagu online dengan pencarian dan halaman lanjutan tanpa batas. */
+/** Halaman katalog lagu online Internet Archive dengan pencarian lancar, loading feedback, dan target sentuh >=48dp. */
 @Composable
 fun OnlineMusicScreen(
     tracks: List<OnlineTrack>,
@@ -68,6 +71,9 @@ fun OnlineMusicScreen(
     query: String,
     sort: OnlineSort,
     isLoading: Boolean,
+    resolvingOnlineId: String?,
+    currentTrackTitle: String?,
+    isPlaying: Boolean,
     error: String?,
     hasMore: Boolean,
     onQueryChange: (String) -> Unit,
@@ -80,8 +86,8 @@ fun OnlineMusicScreen(
     bottomContentPadding: Dp,
     modifier: Modifier = Modifier
 ) {
-    var input by remember(query) { mutableStateOf(query) }
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val fallback = painterResource(id = R.drawable.img_default_album_art)
 
     LazyColumn(
@@ -90,26 +96,20 @@ fun OnlineMusicScreen(
             start = 18.dp,
             end = 18.dp,
             top = 8.dp,
-            bottom = bottomContentPadding + 88.dp
+            bottom = bottomContentPadding + 24.dp
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.2f)
-                            )
-                        )
-                    )
-                    .padding(18.dp)
+            LiquidGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(26.dp),
+                elevated = true
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
                         text = "Jelajahi Lagu",
                         style = MaterialTheme.typography.displaySmall,
@@ -117,7 +117,7 @@ fun OnlineMusicScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Katalog terbuka Internet Archive — tanpa API key, tanpa kuota harian.",
+                        text = "Katalog terbuka Internet Archive — bebas streaming tanpa API key atau kuota harian.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -126,43 +126,81 @@ fun OnlineMusicScreen(
         }
 
         item {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it; onQueryChange(it) },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = RoundedCornerShape(18.dp),
-                placeholder = { Text("Cari lagu, artis, atau mood…") },
-                leadingIcon = {
-                    Icon(Icons.Rounded.Search, contentDescription = null)
-                },
-                trailingIcon = {
-                    if (input.isNotEmpty()) {
-                        IconButton(onClick = { input = ""; onQueryChange(""); onSearchTerm("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Hapus pencarian")
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LiquidGlassTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    placeholder = { Text("Cari judul lagu, artis, atau genre…") },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    onQueryChange("")
+                                    onSearchTerm("")
+                                },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Hapus pencarian")
+                            }
                         }
-                    }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSearch() })
-            )
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            focusManager.clearFocus()
+                            onSearch()
+                        }
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+
+                LiquidGlassIconButton(
+                    onClick = {
+                        focusManager.clearFocus()
+                        onSearch()
+                    },
+                    size = 52.dp,
+                    shape = RoundedCornerShape(18.dp),
+                    active = true,
+                    modifier = Modifier.testTag("online_search_submit_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Cari lagu online",
+                        tint = TextPrimary
+                    )
+                }
+            }
         }
 
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OnlineSort.entries.forEach { option ->
                     val selected = option == sort
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.clickable { onSelectSort(option) }
+                    val label = when (option) {
+                        OnlineSort.RELEVANT -> "Relevan"
+                        OnlineSort.POPULAR -> "Populer"
+                        OnlineSort.TERBARU -> "Terbaru"
+                    }
+                    LiquidGlassPill(
+                        selected = selected,
+                        onClick = { onSelectSort(option) }
                     ) {
                         Text(
-                            text = if (option == OnlineSort.POPULAR) "Populer" else "Terbaru",
+                            text = label,
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                            color = if (selected) MaterialTheme.colorScheme.primary else TextPrimary
                         )
                     }
                 }
@@ -170,16 +208,16 @@ fun OnlineMusicScreen(
         }
 
         item {
-            Row(
+            LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("Jazz", "Ambient", "Klasik", "Folk").forEach { suggestion ->
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.clickable {
-                            input = suggestion
+                items(listOf("Lo-Fi", "Jazz", "Ambient", "Klasik", "Folk", "Piano")) { suggestion ->
+                    val selected = query.equals(suggestion, ignoreCase = true)
+                    LiquidGlassPill(
+                        selected = selected,
+                        onClick = {
+                            focusManager.clearFocus()
                             onQueryChange(suggestion)
                             onSearchTerm(suggestion)
                         }
@@ -187,8 +225,8 @@ fun OnlineMusicScreen(
                         Text(
                             text = suggestion,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -202,7 +240,7 @@ fun OnlineMusicScreen(
             ) {
                 Text(
                     text = if (total > 0) "$total lagu ditemukan • ${tracks.size} ditampilkan"
-                    else "Memuat katalog…",
+                    else if (isLoading) "Memuat katalog…" else "Belum ada hasil",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
@@ -215,30 +253,47 @@ fun OnlineMusicScreen(
 
         if (error != null && tracks.isEmpty()) {
             item {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                LiquidGlassCard(
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                    Button(onClick = onSearch) { Text("Coba lagi") }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center
+                        )
+                        LiquidGlassButton(onClick = onSearch) {
+                            Text("Coba lagi")
+                        }
+                    }
                 }
             }
         }
 
         items(tracks, key = { it.identifier + it.title }) { track ->
-            Surface(
-                modifier = Modifier.fillMaxWidth().clickable { onPlay(track) },
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                border = BorderStroke(0.5.dp, SoftOutlineVariant)
+            val isResolving = resolvingOnlineId == track.identifier
+            val isActiveTrack = currentTrackTitle != null &&
+                currentTrackTitle.equals(track.title, ignoreCase = true)
+
+            LiquidGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                tintColor = if (isResolving || isActiveTrack) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                elevated = isResolving || isActiveTrack,
+                onClick = if (resolvingOnlineId == null) {
+                    { onPlay(track) }
+                } else null
             ) {
                 Row(
-                    modifier = Modifier.padding(10.dp),
+                    modifier = Modifier.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     AsyncImage(
@@ -258,14 +313,20 @@ fun OnlineMusicScreen(
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = if (isActiveTrack) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = track.artist,
+                            text = when {
+                                isResolving -> "Menyiapkan stream audio…"
+                                isActiveTrack && isPlaying -> "Sedang diputar • ${track.artist}"
+                                else -> track.artist
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (isResolving || isActiveTrack) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (track.durationMs > 0L) {
                             Text(
@@ -274,27 +335,44 @@ fun OnlineMusicScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        TextButton(
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LiquidGlassPill(
+                            selected = false,
+                            enabled = resolvingOnlineId == null,
                             onClick = { onPlayCollection(track) },
-                            modifier = Modifier.height(30.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = "Putar semua dari item",
-                                style = MaterialTheme.typography.labelSmall
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
-                    Surface(
+                    Spacer(modifier = Modifier.width(8.dp))
+                    LiquidGlassBox(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(42.dp)
+                        tintColor = MaterialTheme.colorScheme.primary,
+                        elevated = true,
+                        modifier = Modifier.size(48.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = "Putar ${track.title}",
-                                tint = MaterialTheme.colorScheme.onPrimary
-                            )
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isResolving) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Putar ${track.title}",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                     }
                 }
@@ -320,12 +398,13 @@ fun OnlineMusicScreen(
                     }
                 }
                 hasMore -> {
-                    OutlinedButton(
+                    LiquidGlassButton(
                         onClick = onLoadMore,
                         enabled = !isLoading,
+                        prominent = false,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(if (isLoading) "Memuat…" else "Muat lebih banyak")
+                        Text(if (isLoading) "Memuat…" else "Muat lebih banyak", color = TextPrimary)
                     }
                 }
                 tracks.isNotEmpty() -> {
@@ -334,7 +413,7 @@ fun OnlineMusicScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth(),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        textAlign = TextAlign.Center
                     )
                 }
             }

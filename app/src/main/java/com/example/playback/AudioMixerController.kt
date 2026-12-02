@@ -9,6 +9,7 @@ import android.os.Looper
 import com.example.data.local.DeviceAudioProfileEntity
 import com.example.data.local.KyoutifyDao
 import com.example.data.local.MixerPreferencesDataStore
+import com.example.model.AudioLabPreset
 import com.example.model.AudioMixerState
 import com.example.model.AudioOutputType
 import com.example.model.EqualizerPreset
@@ -247,13 +248,48 @@ class AudioMixerController(
     fun setPlaybackSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.75f, 1.5f)
         val snapped = if (kotlin.math.abs(clamped - 1.0f) < 0.03f) 1.0f else clamped
-        updateState { it.copy(playbackSpeed = snapped) }
+        updateState { it.copy(playbackSpeed = snapped, audioLabPreset = AudioLabPreset.CUSTOM) }
     }
 
     fun setPlaybackPitch(pitch: Float) {
         val clamped = pitch.coerceIn(0.8f, 1.2f)
         val snapped = if (kotlin.math.abs(clamped - 1.0f) < 0.03f) 1.0f else clamped
-        updateState { it.copy(playbackPitch = snapped) }
+        updateState { it.copy(playbackPitch = snapped, audioLabPreset = AudioLabPreset.CUSTOM) }
+    }
+
+    fun selectAudioLabPreset(preset: AudioLabPreset) {
+        if (preset == AudioLabPreset.CUSTOM) {
+            updateState { it.copy(audioLabPreset = preset) }
+            return
+        }
+        updateState {
+            it.copy(
+                audioLabPreset = preset,
+                playbackSpeed = preset.speed,
+                playbackPitch = preset.pitch,
+                reverbAmount = preset.reverbAmount,
+                spatial8dAmount = preset.spatial8dAmount,
+                vinylWarmthAmount = preset.vinylWarmthAmount
+            )
+        }
+    }
+
+    fun setReverbAmount(amount: Float) {
+        val clamped = amount.coerceIn(0f, 1f)
+        val snapped = if (clamped < 0.02f) 0f else clamped
+        updateState { it.copy(reverbAmount = snapped, audioLabPreset = AudioLabPreset.CUSTOM) }
+    }
+
+    fun setSpatial8dAmount(amount: Float) {
+        val clamped = amount.coerceIn(0f, 1f)
+        val snapped = if (clamped < 0.02f) 0f else clamped
+        updateState { it.copy(spatial8dAmount = snapped, audioLabPreset = AudioLabPreset.CUSTOM) }
+    }
+
+    fun setVinylWarmthAmount(amount: Float) {
+        val clamped = amount.coerceIn(0f, 1f)
+        val snapped = if (clamped < 0.02f) 0f else clamped
+        updateState { it.copy(vinylWarmthAmount = snapped, audioLabPreset = AudioLabPreset.CUSTOM) }
     }
 
     fun setAutoLevelEnabled(enabled: Boolean) = updateState { it.copy(autoLevelEnabled = enabled) }
@@ -325,6 +361,26 @@ class AudioMixerController(
         current.copy(blacklistedFolders = updated)
     }
 
+    fun updateProfileIdentity(alias: String, bio: String) = updateState {
+        it.copy(
+            profileAlias = alias.trim().take(36),
+            profileBio = bio.trim().take(120).ifBlank { "Menikmati detail suara tanpa tergesa." }
+        )
+    }
+
+    fun setProfileSignatureTrack(trackId: Long?) = updateState {
+        it.copy(profileSignatureTrackId = trackId)
+    }
+
+    fun setProfileDailyGoalMinutes(minutes: Int) = updateState {
+        it.copy(profileDailyGoalMinutes = minutes.coerceIn(10, 300))
+    }
+
+    fun setVocalReductionAmount(amount: Float) = updateState {
+        val clamped = amount.coerceIn(0f, 1f)
+        it.copy(vocalReductionAmount = if (clamped < 0.03f) 0f else clamped)
+    }
+
     fun resetAll() {
         val current = _state.value
         val resetState = AudioMixerState(
@@ -339,7 +395,11 @@ class AudioMixerController(
             accentTheme = current.accentTheme,
             dynamicArtworkThemeEnabled = current.dynamicArtworkThemeEnabled,
             blacklistedFolders = current.blacklistedFolders,
-            hardwareEqAvailable = true
+            hardwareEqAvailable = true,
+            profileAlias = current.profileAlias,
+            profileBio = current.profileBio,
+            profileSignatureTrackId = current.profileSignatureTrackId,
+            profileDailyGoalMinutes = current.profileDailyGoalMinutes
         )
         _state.value = resetState
         applyAll(resetState)
@@ -375,7 +435,11 @@ class AudioMixerController(
             virtualizerStrength = state.virtualizerStrength,
             autoLevelEnabled = state.autoLevelEnabled,
             replayGainEnabled = state.replayGainEnabled,
-            replayGainPreampDb = state.replayGainPreampDb
+            replayGainPreampDb = state.replayGainPreampDb,
+            vocalReductionAmount = state.vocalReductionAmount,
+            reverbAmount = state.reverbAmount,
+            spatial8dAmount = state.spatial8dAmount,
+            vinylWarmthAmount = state.vinylWarmthAmount
         )
         ambientEngine.updateVolumes(
             rain = state.ambientRainVolume,

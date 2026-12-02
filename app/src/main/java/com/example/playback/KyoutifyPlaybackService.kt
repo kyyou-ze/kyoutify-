@@ -180,8 +180,10 @@ class KyoutifyPlaybackService : MediaSessionService() {
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
                 ACTION_TOGGLE_FAVORITE -> {
-                    val trackId = session.player.currentMediaItem?.mediaId?.toLongOrNull()
-                    if (trackId != null) {
+                    val currentItem = session.player.currentMediaItem
+                    val isOnline = currentItem?.mediaMetadata?.extras?.getBoolean(EXTRA_IS_ONLINE, false) == true
+                    val trackId = currentItem?.mediaId?.toLongOrNull()
+                    if (!isOnline && trackId != null) {
                         val isCurrentlyFav = trackId in currentFavoriteIds
                         serviceScope.launch {
                             container.musicRepository.toggleFavorite(trackId, isCurrentlyFav)
@@ -209,16 +211,10 @@ class KyoutifyPlaybackService : MediaSessionService() {
     }
 
     private fun buildMediaButtonPreferences(): ImmutableList<CommandButton> {
-        val currentTrackId = player.currentMediaItem?.mediaId?.toLongOrNull()
-        val isFav = currentTrackId != null && currentTrackId in currentFavoriteIds
-
-        val favoriteButton = CommandButton.Builder(
-            if (isFav) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED
-        )
-            .setDisplayName(if (isFav) "Hapus dari Disukai" else "Sukai Lagu")
-            .setSessionCommand(cmdToggleFavorite)
-            .setSlots(CommandButton.SLOT_OVERFLOW)
-            .build()
+        val currentItem = player.currentMediaItem
+        val isOnline = currentItem?.mediaMetadata?.extras?.getBoolean(EXTRA_IS_ONLINE, false) == true
+        val currentTrackId = currentItem?.mediaId?.toLongOrNull()
+        val isFav = !isOnline && currentTrackId != null && currentTrackId in currentFavoriteIds
 
         val repeatIcon = when (player.repeatMode) {
             Player.REPEAT_MODE_ONE -> CommandButton.ICON_REPEAT_ONE
@@ -236,6 +232,18 @@ class KyoutifyPlaybackService : MediaSessionService() {
         )
             .setDisplayName("Acak Lagu")
             .setSessionCommand(cmdToggleShuffle)
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .build()
+
+        if (isOnline) {
+            return ImmutableList.of(repeatButton, shuffleButton)
+        }
+
+        val favoriteButton = CommandButton.Builder(
+            if (isFav) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED
+        )
+            .setDisplayName(if (isFav) "Hapus dari Disukai" else "Sukai Lagu")
+            .setSessionCommand(cmdToggleFavorite)
             .setSlots(CommandButton.SLOT_OVERFLOW)
             .build()
 
@@ -392,6 +400,7 @@ class KyoutifyPlaybackService : MediaSessionService() {
         const val NOTIFICATION_ID = 1001
         const val FOCUS_NOTIFICATION_ID = 1002
         const val EXTRA_OPEN_NOW_PLAYING = "extra_open_now_playing"
+        const val EXTRA_IS_ONLINE = "extra_is_online"
 
         const val ACTION_TOGGLE_FAVORITE = "com.example.kyoutify.ACTION_TOGGLE_FAVORITE"
         const val ACTION_CYCLE_REPEAT = "com.example.kyoutify.ACTION_CYCLE_REPEAT"

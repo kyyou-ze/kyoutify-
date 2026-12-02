@@ -52,6 +52,8 @@ data class PlaybackUiState(
     val sleepTimerRemainingMs: Long? = null,
     val isWindDownActive: Boolean = false,
     val resumedFromBookmarkMs: Long? = null,
+    val abLoopStartMs: Long? = null,
+    val abLoopEndMs: Long? = null,
     val pomodoro: PomodoroState = PomodoroState()
 )
 
@@ -92,6 +94,7 @@ class PlaybackController(
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             saveBookmarkSnapshotIfNeeded()
+            _uiState.value = _uiState.value.copy(abLoopStartMs = null, abLoopEndMs = null)
             syncStateFromPlayer()
             onCurrentTrackChanged()
         }
@@ -180,7 +183,9 @@ class PlaybackController(
             controller.prepare()
             controller.play()
             _uiState.value = _uiState.value.copy(
-                resumedFromBookmarkMs = startPos.takeIf { it > 0L }
+                resumedFromBookmarkMs = startPos.takeIf { it > 0L },
+                abLoopStartMs = null,
+                abLoopEndMs = null
             )
             syncStateFromPlayer()
             onCurrentTrackChanged()
@@ -273,6 +278,42 @@ class PlaybackController(
             positionMs = clamped,
             resumedFromBookmarkMs = null
         )
+    }
+
+    fun seekByDelta(deltaMs: Long) {
+        val controller = mediaController ?: return
+        val dur = controller.duration.takeIf { it > 0L } ?: _uiState.value.durationMs
+        if (dur <= 0L) return
+        val target = (controller.currentPosition + deltaMs).coerceIn(0L, dur)
+        seekTo(target)
+    }
+
+    fun toggleAbLoopPoint() {
+        val controller = mediaController ?: return
+        val current = _uiState.value
+        val pos = controller.currentPosition.coerceAtLeast(0L)
+        val start = current.abLoopStartMs
+        val end = current.abLoopEndMs
+        when {
+            start == null -> {
+                _uiState.value = current.copy(abLoopStartMs = pos, abLoopEndMs = null)
+            }
+            end == null -> {
+                if (pos > start + 800L) {
+                    _uiState.value = current.copy(abLoopEndMs = pos)
+                    controller.seekTo(start)
+                } else {
+                    _uiState.value = current.copy(abLoopStartMs = null, abLoopEndMs = null)
+                }
+            }
+            else -> {
+                _uiState.value = current.copy(abLoopStartMs = null, abLoopEndMs = null)
+            }
+        }
+    }
+
+    fun clearAbLoop() {
+        _uiState.value = _uiState.value.copy(abLoopStartMs = null, abLoopEndMs = null)
     }
 
     fun restartFromBeginning() {
@@ -564,10 +605,20 @@ class PlaybackController(
                     val pos = controller.currentPosition.coerceAtLeast(0L)
                     val dur = controller.duration.takeIf { it > 0L }
                         ?: _uiState.value.durationMs
-                    _uiState.value = _uiState.value.copy(
-                        positionMs = pos,
-                        durationMs = dur
-                    )
+                    val stateSnap = _uiState.value
+                    val abStart = stateSnap.abLoopStartMs
+                    val abEnd = stateSnap.abLoopEndMs
+                    if (controller.isPlaying && abStart != null && abEnd != null &&
+                        abEnd > abStart + 800L && pos >= abEnd
+                    ) {
+                        controller.seekTo(abStart)
+                        _uiState.value = stateSnap.copy(positionMs = abStart, durationMs = dur)
+                    } else {
+                        _uiState.value = stateSnap.copy(
+                            positionMs = pos,
+                            durationMs = dur
+                        )
+                    }
                     if (controller.isPlaying) {
                         statsAccMs += 120L
                         bookmarkAccMs += 120L
@@ -605,12 +656,16 @@ class PlaybackController(
         )
         val resolvedArtUri = artworkUri?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) } ?: defaultArtUri
         val subtitleText = compactAudioBadge ?: album.takeIf { it.isNotBlank() }
+        val extras = android.os.Bundle().apply {
+            putBoolean(KyoutifyPlaybackService.EXTRA_IS_ONLINE, isOnline)
+        }
         val metadataBuilder = MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
             .setAlbumTitle(album)
             .setSubtitle(subtitleText)
             .setArtworkUri(resolvedArtUri)
+            .setExtras(extras)
         return MediaItem.Builder()
             .setMediaId(id.toString())
             .setUri(Uri.parse(contentUri))

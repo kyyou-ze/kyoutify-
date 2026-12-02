@@ -20,6 +20,71 @@ enum class AudioOutputType(val label: String) {
     BLUETOOTH("Audio Bluetooth")
 }
 
+enum class AudioLabPreset(
+    val displayName: String,
+    val subtitle: String,
+    val speed: Float,
+    val pitch: Float,
+    val reverbAmount: Float,
+    val spatial8dAmount: Float,
+    val vinylWarmthAmount: Float
+) {
+    NORMAL(
+        displayName = "Normal",
+        subtitle = "Pemutaran jernih tanpa pewarnaan tambahan",
+        speed = 1.0f,
+        pitch = 1.0f,
+        reverbAmount = 0f,
+        spatial8dAmount = 0f,
+        vinylWarmthAmount = 0f
+    ),
+    SLOWED_REVERB(
+        displayName = "Slowed + Reverb",
+        subtitle = "Tempo lambat sinematik & gema ruang luas",
+        speed = 0.84f,
+        pitch = 0.88f,
+        reverbAmount = 0.72f,
+        spatial8dAmount = 0.15f,
+        vinylWarmthAmount = 0.18f
+    ),
+    SPATIAL_8D(
+        displayName = "8D Spatial",
+        subtitle = "Orbit suara 360° mengelilingi kepala",
+        speed = 1.0f,
+        pitch = 1.0f,
+        reverbAmount = 0.36f,
+        spatial8dAmount = 0.88f,
+        vinylWarmthAmount = 0f
+    ),
+    VINYL_WARMTH(
+        displayName = "Vinyl Warmth",
+        subtitle = "Kehangatan analog lembut & sentuhan lo-fi",
+        speed = 0.98f,
+        pitch = 0.99f,
+        reverbAmount = 0.18f,
+        spatial8dAmount = 0f,
+        vinylWarmthAmount = 0.78f
+    ),
+    NIGHTCORE(
+        displayName = "Nightcore",
+        subtitle = "Tempo cepat bertenaga dengan nada lebih tinggi",
+        speed = 1.18f,
+        pitch = 1.14f,
+        reverbAmount = 0.12f,
+        spatial8dAmount = 0f,
+        vinylWarmthAmount = 0f
+    ),
+    CUSTOM(
+        displayName = "Kustom Lab",
+        subtitle = "Kombinasi efek DSP racikanmu sendiri",
+        speed = 1.0f,
+        pitch = 1.0f,
+        reverbAmount = 0f,
+        spatial8dAmount = 0f,
+        vinylWarmthAmount = 0f
+    )
+}
+
 data class AudioMixerState(
     val eqEnabled: Boolean = true,
     val selectedPreset: EqualizerPreset = EqualizerPreset.SOFT_NATURAL,
@@ -34,6 +99,10 @@ data class AudioMixerState(
     val virtualizerStrength: Int = 0,
     val playbackSpeed: Float = 1.0f,
     val playbackPitch: Float = 1.0f,
+    val audioLabPreset: AudioLabPreset = AudioLabPreset.NORMAL,
+    val reverbAmount: Float = 0f,
+    val spatial8dAmount: Float = 0f,
+    val vinylWarmthAmount: Float = 0f,
     val autoLevelEnabled: Boolean = false,
     val replayGainEnabled: Boolean = true,
     val replayGainPreampDb: Float = 0f,
@@ -52,5 +121,10 @@ data class AudioMixerState(
     val accentTheme: KyoutifyAccentTheme = KyoutifyAccentTheme.SAGE,
     val dynamicArtworkThemeEnabled: Boolean = true,
     val blacklistedFolders: Set<String> = emptySet(),
-    val hardwareEqAvailable: Boolean = true
+    val hardwareEqAvailable: Boolean = true,
+    val profileAlias: String = "",
+    val profileBio: String = "Menikmati detail suara tanpa tergesa.",
+    val profileSignatureTrackId: Long? = null,
+    val profileDailyGoalMinutes: Int = 50,
+    val vocalReductionAmount: Float = 0f
 )

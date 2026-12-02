@@ -21,4 +21,7 @@ sealed interface KyoutifyRoute {
 
     @Serializable
     data object Mixer : KyoutifyRoute
+
+    @Serializable
+    data object Profile : KyoutifyRoute
 }

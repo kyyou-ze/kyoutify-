@@ -1,20 +1,23 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.example.auth.GoogleAccount
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 
-/** Panel akun Google: masuk, lihat profil, atau keluar. */
+/** Panel akun Google: masuk, lihat profil, sinkronisasi Firestore, atau keluar. */
 @Composable
 fun GoogleAccountDialog(
     account: GoogleAccount?,
@@ -25,39 +28,44 @@ fun GoogleAccountDialog(
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = "Akun Google",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-        },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+    Dialog(onDismissRequest = onDismiss) {
+        LiquidGlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            elevated = true
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Akun Google & Cloud",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary
+                )
+
                 if (account != null) {
                     Text(
                         text = account.displayName,
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = TextPrimary
                     )
                     Text(
                         text = account.email.ifBlank { "Email tidak tersedia" },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = TextSecondary
                     )
                     Text(
-                        text = "Kredensial diverifikasi oleh Firebase Auth.",
+                        text = "Terhubung dengan Firebase Auth & siap menyinkronkan Paspor Sonic ke Firestore.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 10.dp)
+                        color = TextSecondary
                     )
                 } else if (isConfigured) {
                     Text(
-                        text = "Masuk dengan akun Google untuk menampilkan identitasmu di beranda.",
+                        text = "Masuk dengan akun Google untuk menyimpan Paspor Sonic dan statistik pendengarmu di cloud.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = TextSecondary
                     )
                 } else {
                     Text(
@@ -66,19 +74,38 @@ fun GoogleAccountDialog(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-            }
-        },
-        confirmButton = {
-            when {
-                account != null -> TextButton(onClick = onSignOut) { Text("Keluar") }
-                isConfigured -> Button(onClick = onSignIn, enabled = !isBusy) {
-                    Text(if (isBusy) "Memproses…" else "Masuk dengan Google")
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LiquidGlassButton(
+                        onClick = onDismiss,
+                        prominent = false,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Tutup")
+                    }
+                    when {
+                        account != null -> LiquidGlassButton(
+                            onClick = onSignOut,
+                            prominent = false,
+                            accentColor = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Keluar")
+                        }
+                        isConfigured -> LiquidGlassButton(
+                            onClick = onSignIn,
+                            enabled = !isBusy,
+                            prominent = true,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isBusy) "Memproses…" else "Masuk Google")
+                        }
+                    }
                 }
-                else -> Button(onClick = onDismiss) { Text("Mengerti") }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Tutup") }
         }
-    )
+    }
 }

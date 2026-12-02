@@ -2,6 +2,8 @@ package com.example.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -11,34 +13,41 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -51,10 +60,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -70,9 +84,14 @@ import com.example.ui.components.AddToPlaylistBottomSheet
 import com.example.ui.components.CarModeScreen
 import com.example.ui.components.FolderBlacklistSheet
 import com.example.ui.components.GoogleAccountDialog
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import com.example.ui.components.KyoutifyIcons
 import com.example.ui.components.KyoutifySplashOverlay
 import com.example.ui.components.LibraryHealthSheet
+import com.example.ui.components.LiquidGlassBackdrop
+import com.example.ui.components.LiquidGlassBox
 import com.example.ui.components.LyricsEditorDialog
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.MoodTagPickerDialog
@@ -89,8 +108,11 @@ import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.OnlineMusicScreen
 import com.example.ui.screens.PlaylistDetailScreen
 import com.example.ui.screens.PlaylistsScreen
+import com.example.ui.screens.ProfileScreen
 import com.example.ui.theme.BgDeep
-import com.example.ui.theme.SurfaceBase
+import com.example.ui.theme.SurfaceElevated
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -120,6 +142,7 @@ fun KyoutifyApp(
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val listeningStats by viewModel.listeningStats.collectAsStateWithLifecycle()
     val monthlyRecap by viewModel.monthlyRecap.collectAsStateWithLifecycle()
+    val daylistMix by viewModel.daylistMix.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val mixerState by viewModel.mixerState.collectAsStateWithLifecycle()
     val visualizerBars by viewModel.visualizerBars.collectAsStateWithLifecycle()
@@ -134,8 +157,14 @@ fun KyoutifyApp(
     val onlineQuery by viewModel.onlineSearchQuery.collectAsStateWithLifecycle()
     val onlineSort by viewModel.onlineSort.collectAsStateWithLifecycle()
     val isLoadingOnline by viewModel.isLoadingOnline.collectAsStateWithLifecycle()
+    val resolvingOnlineId by viewModel.resolvingOnlineId.collectAsStateWithLifecycle()
     val onlineError by viewModel.onlineError.collectAsStateWithLifecycle()
     val googleAccount by viewModel.googleAccount.collectAsStateWithLifecycle()
+    val cloudProfileState by viewModel.cloudProfileState.collectAsStateWithLifecycle()
+    val isSyncingCloudProfile by viewModel.isSyncingCloudProfile.collectAsStateWithLifecycle()
+    val sonicBlendResult by viewModel.sonicBlendResult.collectAsStateWithLifecycle()
+    val isLoadingBlend by viewModel.isLoadingBlend.collectAsStateWithLifecycle()
+    val publishedBlendCode by viewModel.publishedBlendCode.collectAsStateWithLifecycle()
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -320,11 +349,12 @@ fun KyoutifyApp(
     LaunchedEffect(Unit) {
         if (hasAudioPermission) {
             viewModel.scanDeviceMusic()
-        } else {
-            requestPermissionsFlow()
         }
         delay(1350L)
         showSplash = false
+        if (!hasAudioPermission) {
+            requestPermissionsFlow()
+        }
     }
 
     LaunchedEffect(openNowPlayingSignal) {
@@ -352,216 +382,168 @@ fun KyoutifyApp(
     val isPlaylistsTab = currentDestination?.hasRoute<KyoutifyRoute.Playlists>() == true ||
         currentDestination?.hasRoute<KyoutifyRoute.PlaylistDetail>() == true
     val isMixerTab = currentDestination?.hasRoute<KyoutifyRoute.Mixer>() == true
+    val isProfileTab = currentDestination?.hasRoute<KyoutifyRoute.Profile>() == true
 
     val miniPlayerVisible = playbackState.currentTrack != null
-    val bottomOverlayPadding = if (miniPlayerVisible) 88.dp else 8.dp
+    val bottomOverlayPadding = if (miniPlayerVisible) 92.dp else 12.dp
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f),
-                        BgDeep,
-                        BgDeep
-                    )
-                )
-            )
+            .background(BgDeep)
     ) {
+        LiquidGlassBackdrop()
         val useNavigationRail = maxWidth >= 680.dp
 
         Row(modifier = Modifier.fillMaxSize()) {
             if (useNavigationRail) {
-                NavigationRail(
-                    containerColor = SurfaceBase,
+                LiquidGlassBox(
+                    shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+                    elevated = true,
                     modifier = Modifier
                         .fillMaxHeight()
                         .windowInsetsPadding(WindowInsets.statusBars)
                         .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(vertical = 8.dp)
                 ) {
-                    Spacer(modifier = Modifier.weight(1f))
-                    NavigationRailItem(
-                        selected = isHomeTab,
-                        onClick = { navigateToTopTab(KyoutifyRoute.Home) },
-                        icon = {
-                            Icon(
-                                imageVector = KyoutifyIcons.Home,
-                                contentDescription = "Beranda"
-                            )
-                        },
-                        label = { Text("Beranda") },
-                        colors = NavigationRailItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                        ),
-                        modifier = Modifier.testTag("nav_home")
-                    )
-                    NavigationRailItem(
-                        selected = isLibraryTab,
-                        onClick = { navigateToTopTab(KyoutifyRoute.Library) },
-                        icon = {
-                            Icon(
-                                if (isLibraryTab) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic,
-                                contentDescription = "Koleksi"
-                            )
-                        },
-                        label = { Text("Koleksi") },
-                        colors = NavigationRailItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                        ),
-                        modifier = Modifier.testTag("nav_library")
-                    )
-                    NavigationRailItem(
-                        selected = isPlaylistsTab,
-                        onClick = { navigateToTopTab(KyoutifyRoute.Playlists) },
-                        icon = {
-                            Icon(
-                                if (isPlaylistsTab) Icons.AutoMirrored.Rounded.QueueMusic else Icons.AutoMirrored.Outlined.QueueMusic,
-                                contentDescription = "Playlist"
-                            )
-                        },
-                        label = { Text("Playlist") },
-                        colors = NavigationRailItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                        ),
-                        modifier = Modifier.testTag("nav_playlists")
-                    )
-                    NavigationRailItem(
-                        selected = isExploreTab,
-                        onClick = { navigateToTopTab(KyoutifyRoute.Explore) },
-                        icon = {
-                            Icon(
-                                imageVector = KyoutifyIcons.CloudFetch,
-                                contentDescription = "Jelajahi"
-                            )
-                        },
-                        label = { Text("Jelajahi") },
-                        colors = NavigationRailItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                        ),
-                        modifier = Modifier.testTag("nav_explore")
-                    )
-                    NavigationRailItem(
-                        selected = isMixerTab,
-                        onClick = { navigateToTopTab(KyoutifyRoute.Mixer) },
-                        icon = {
-                            Icon(
-                                if (isMixerTab) Icons.Rounded.Tune else Icons.Outlined.Tune,
-                                contentDescription = "Mixer & EQ"
-                            )
-                        },
-                        label = { Text("Mixer & EQ") },
-                        colors = NavigationRailItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                        ),
-                        modifier = Modifier.testTag("nav_mixer")
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
+                    NavigationRail(
+                        containerColor = Color.Transparent,
+                        modifier = Modifier.fillMaxHeight()
+                    ) {
+                        Spacer(modifier = Modifier.weight(1f))
+                        NavigationRailItem(
+                            selected = isHomeTab,
+                            onClick = { navigateToTopTab(KyoutifyRoute.Home) },
+                            icon = {
+                                Icon(
+                                    imageVector = KyoutifyIcons.Home,
+                                    contentDescription = "Beranda"
+                                )
+                            },
+                            label = { Text("Beranda", maxLines = 1) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = TextMuted,
+                                unselectedTextColor = TextMuted,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                            ),
+                            modifier = Modifier.testTag("nav_home")
+                        )
+                        NavigationRailItem(
+                            selected = isLibraryTab,
+                            onClick = { navigateToTopTab(KyoutifyRoute.Library) },
+                            icon = {
+                                Icon(
+                                    if (isLibraryTab) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic,
+                                    contentDescription = "Koleksi"
+                                )
+                            },
+                            label = { Text("Koleksi", maxLines = 1) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = TextMuted,
+                                unselectedTextColor = TextMuted,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                            ),
+                            modifier = Modifier.testTag("nav_library")
+                        )
+                        NavigationRailItem(
+                            selected = isPlaylistsTab,
+                            onClick = { navigateToTopTab(KyoutifyRoute.Playlists) },
+                            icon = {
+                                Icon(
+                                    if (isPlaylistsTab) Icons.AutoMirrored.Rounded.QueueMusic else Icons.AutoMirrored.Outlined.QueueMusic,
+                                    contentDescription = "Playlist"
+                                )
+                            },
+                            label = { Text("Playlist", maxLines = 1) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = TextMuted,
+                                unselectedTextColor = TextMuted,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                            ),
+                            modifier = Modifier.testTag("nav_playlists")
+                        )
+                        NavigationRailItem(
+                            selected = isExploreTab,
+                            onClick = { navigateToTopTab(KyoutifyRoute.Explore) },
+                            icon = {
+                                Icon(
+                                    imageVector = KyoutifyIcons.CloudFetch,
+                                    contentDescription = "Online"
+                                )
+                            },
+                            label = { Text("Online", maxLines = 1) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = TextMuted,
+                                unselectedTextColor = TextMuted,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                            ),
+                            modifier = Modifier.testTag("nav_explore")
+                        )
+                        NavigationRailItem(
+                            selected = isMixerTab,
+                            onClick = { navigateToTopTab(KyoutifyRoute.Mixer) },
+                            icon = {
+                                Icon(
+                                    if (isMixerTab) Icons.Rounded.Tune else Icons.Outlined.Tune,
+                                    contentDescription = "Studio"
+                                )
+                            },
+                            label = { Text("Studio", maxLines = 1) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = TextMuted,
+                                unselectedTextColor = TextMuted,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                            ),
+                            modifier = Modifier.testTag("nav_mixer")
+                        )
+                        NavigationRailItem(
+                            selected = isProfileTab,
+                            onClick = { navigateToTopTab(KyoutifyRoute.Profile) },
+                            icon = {
+                                Icon(
+                                    if (isProfileTab) Icons.Rounded.Person else Icons.Outlined.Person,
+                                    contentDescription = "Profil"
+                                )
+                            },
+                            label = { Text("Profil", maxLines = 1) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = TextMuted,
+                                unselectedTextColor = TextMuted,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                            ),
+                            modifier = Modifier.testTag("nav_profile")
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
                 }
             }
 
             Scaffold(
-                containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets.statusBars,
                 bottomBar = {
                     if (!useNavigationRail) {
-                        NavigationBar(
-                            containerColor = SurfaceBase,
-                            tonalElevation = 0.dp,
-                            windowInsets = WindowInsets.navigationBars
-                        ) {
-                            NavigationBarItem(
-                                selected = isHomeTab,
-                                onClick = { navigateToTopTab(KyoutifyRoute.Home) },
-                                icon = {
-                                    Icon(
-                                        imageVector = KyoutifyIcons.Home,
-                                        contentDescription = "Beranda"
-                                    )
-                                },
-                                label = { Text("Beranda") },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                ),
-                                modifier = Modifier.testTag("nav_home")
-                            )
-                            NavigationBarItem(
-                                selected = isLibraryTab,
-                                onClick = { navigateToTopTab(KyoutifyRoute.Library) },
-                                icon = {
-                                    Icon(
-                                        if (isLibraryTab) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic,
-                                        contentDescription = "Koleksi"
-                                    )
-                                },
-                                label = { Text("Koleksi") },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                ),
-                                modifier = Modifier.testTag("nav_library")
-                            )
-                            NavigationBarItem(
-                                selected = isPlaylistsTab,
-                                onClick = { navigateToTopTab(KyoutifyRoute.Playlists) },
-                                icon = {
-                                    Icon(
-                                        if (isPlaylistsTab) Icons.AutoMirrored.Rounded.QueueMusic else Icons.AutoMirrored.Outlined.QueueMusic,
-                                        contentDescription = "Playlist"
-                                    )
-                                },
-                                label = { Text("Playlist") },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                ),
-                                modifier = Modifier.testTag("nav_playlists")
-                            )
-                            NavigationBarItem(
-                                selected = isExploreTab,
-                                onClick = { navigateToTopTab(KyoutifyRoute.Explore) },
-                                icon = {
-                                    Icon(
-                                        imageVector = KyoutifyIcons.CloudFetch,
-                                        contentDescription = "Jelajahi"
-                                    )
-                                },
-                                label = { Text("Jelajahi") },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                ),
-                                modifier = Modifier.testTag("nav_explore")
-                            )
-                            NavigationBarItem(
-                                selected = isMixerTab,
-                                onClick = { navigateToTopTab(KyoutifyRoute.Mixer) },
-                                icon = {
-                                    Icon(
-                                        if (isMixerTab) Icons.Rounded.Tune else Icons.Outlined.Tune,
-                                        contentDescription = "Mixer & EQ"
-                                    )
-                                },
-                                label = { Text("Mixer & EQ") },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                ),
-                                modifier = Modifier.testTag("nav_mixer")
-                            )
-                        }
+                        FloatingLiquidGlassDock(
+                            isHomeTab = isHomeTab,
+                            isLibraryTab = isLibraryTab,
+                            isPlaylistsTab = isPlaylistsTab,
+                            isExploreTab = isExploreTab,
+                            isMixerTab = isMixerTab,
+                            isProfileTab = isProfileTab,
+                            onSelectTab = navigateToTopTab
+                        )
                     }
                 }
             ) { innerPadding ->
@@ -583,11 +565,21 @@ fun KyoutifyApp(
                                 mostPlayed = listeningStats.mostPlayedTracks,
                                 favoriteIds = favoriteIds,
                                 onlineTracks = onlineTracks,
+                                resolvingOnlineId = resolvingOnlineId,
                                 isLoadingOnline = isLoadingOnline,
                                 onlineError = onlineError,
                                 account = googleAccount,
+                                profileAlias = mixerState.profileAlias,
                                 currentTrackId = playbackState.currentTrack?.id,
                                 isPlaying = playbackState.isPlaying,
+                                daylistMix = daylistMix,
+                                activeAudioLabPreset = mixerState.audioLabPreset,
+                                onSelectAudioLabPreset = { preset ->
+                                    viewModel.selectAudioLabPreset(preset)
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Efek Lab Audio: ${preset.displayName}")
+                                    }
+                                },
                                 onPlayTrack = { track -> viewModel.playTrack(track, listOf(track)) },
                                 onPlayTrackList = viewModel::shuffleAndPlay,
                                 onPlayOnline = { target -> playOnline(target, false) },
@@ -597,7 +589,7 @@ fun KyoutifyApp(
                                 onOpenMixer = { navigateToTopTab(KyoutifyRoute.Mixer) },
                                 onOpenExplore = { navigateToTopTab(KyoutifyRoute.Explore) },
                                 onReloadOnline = { viewModel.loadOnlineMusic() },
-                                onAccountClick = { showAccountDialog = true },
+                                onOpenProfile = { navController.navigate(KyoutifyRoute.Profile) },
                                 bottomContentPadding = bottomOverlayPadding
                             )
                         }
@@ -609,6 +601,9 @@ fun KyoutifyApp(
                                 query = onlineQuery,
                                 sort = onlineSort,
                                 isLoading = isLoadingOnline,
+                                resolvingOnlineId = resolvingOnlineId,
+                                currentTrackTitle = playbackState.currentTrack?.title,
+                                isPlaying = playbackState.isPlaying,
                                 error = onlineError,
                                 hasMore = onlineHasMore,
                                 onQueryChange = viewModel::updateOnlineSearchQuery,
@@ -660,6 +655,7 @@ fun KyoutifyApp(
                                     showLibraryHealthSheet = true
                                     viewModel.scanLibraryHealth()
                                 },
+                                onOpenProfile = { navController.navigate(KyoutifyRoute.Profile) },
                                 onShufflePlay = { viewModel.shuffleAndPlay(filteredTracks) },
                                 onTrackClick = { track ->
                                     viewModel.playTrack(track, filteredTracks)
@@ -676,6 +672,12 @@ fun KyoutifyApp(
                                 onEditMetadata = { track -> trackForTagEditor = track },
                                 onEditMoodTags = { track -> trackForMoodTags = track },
                                 onAutoFetchMetadata = { track -> triggerAutoFetch(track, true, true) },
+                                onStartRadio = { track ->
+                                    viewModel.startSongRadio(track)
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Memutar Radio Lagu \"${track.title}\"")
+                                    }
+                                },
                                 bottomContentPadding = bottomOverlayPadding
                             )
                         }
@@ -745,6 +747,12 @@ fun KyoutifyApp(
                                 onEditMetadata = { track -> trackForTagEditor = track },
                                 onEditMoodTags = { track -> trackForMoodTags = track },
                                 onAutoFetchMetadata = { track -> triggerAutoFetch(track, true, true) },
+                                onStartRadio = { track ->
+                                    viewModel.startSongRadio(track)
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Memutar Radio Lagu \"${track.title}\"")
+                                    }
+                                },
                                 onExportM3u8 = { playlistDetail ->
                                     pendingM3uExport = playlistDetail
                                     val safeName = playlistDetail.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -767,6 +775,10 @@ fun KyoutifyApp(
                                 onVirtualizerChange = viewModel::setVirtualizer,
                                 onPlaybackSpeedChange = viewModel::setPlaybackSpeed,
                                 onPlaybackPitchChange = viewModel::setPlaybackPitch,
+                                onSelectAudioLabPreset = viewModel::selectAudioLabPreset,
+                                onReverbChange = viewModel::setReverbAmount,
+                                onSpatial8dChange = viewModel::setSpatial8dAmount,
+                                onVinylWarmthChange = viewModel::setVinylWarmthAmount,
                                 onAutoLevelChange = viewModel::setAutoLevelEnabled,
                                 onReplayGainChange = viewModel::setReplayGainEnabled,
                                 onReplayGainPreampChange = viewModel::setReplayGainPreampDb,
@@ -780,14 +792,97 @@ fun KyoutifyApp(
                                 onAmbientCafeChange = viewModel::setAmbientCafeVolume,
                                 onAmbientFireChange = viewModel::setAmbientFireVolume,
                                 onAmbientVinylChange = viewModel::setAmbientVinylVolume,
+                                onVocalReductionChange = viewModel::setVocalReductionAmount,
                                 onOpenThemeBackup = { showThemeBackupSheet = true },
                                 onResetAll = viewModel::resetMixer,
                                 bottomContentPadding = bottomOverlayPadding
                             )
                         }
+
+                        composable<KyoutifyRoute.Profile> {
+                            val myBlendCode = remember(
+                                mixerState.profileAlias,
+                                mixerState.accentTheme,
+                                mixerState.profileSignatureTrackId,
+                                allTracks,
+                                listeningStats,
+                                googleAccount,
+                                trackIdsWithLyrics,
+                                playlists.size
+                            ) { viewModel.currentShareableBlendCode() }
+
+                            ProfileScreen(
+                                account = googleAccount,
+                                isGoogleConfigured = viewModel.isGoogleSignInConfigured,
+                                cloudProfileState = cloudProfileState,
+                                isSyncingCloud = isSyncingCloudProfile,
+                                isSigningIn = isSigningIn,
+                                mixerState = mixerState,
+                                allTracks = allTracks,
+                                trackIdsWithLyrics = trackIdsWithLyrics,
+                                playlistCount = playlists.size,
+                                listeningStats = listeningStats,
+                                myShareableBlendCode = myBlendCode,
+                                publishedCloudBlendCode = publishedBlendCode,
+                                sonicBlendResult = sonicBlendResult,
+                                isLoadingBlend = isLoadingBlend,
+                                onBack = { navController.popBackStack() },
+                                onGoogleSignIn = {
+                                    val activity = context.findActivity()
+                                    if (activity == null) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Login Google memerlukan Activity")
+                                        }
+                                    } else {
+                                        isSigningIn = true
+                                        viewModel.signInWithGoogle(activity) { message ->
+                                            isSigningIn = false
+                                            scope.launch { snackbarHostState.showSnackbar(message) }
+                                        }
+                                    }
+                                },
+                                onGoogleSignOut = {
+                                    viewModel.signOutGoogle()
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Berhasil keluar dari akun Google")
+                                    }
+                                },
+                                onSyncCloud = {
+                                    viewModel.syncCloudProfile { msg ->
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    }
+                                },
+                                onApplyCloudProfile = { cloud ->
+                                    viewModel.applyCloudProfileToLocal(cloud)
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Preferensi Paspor Sonic dimuat dari Firestore")
+                                    }
+                                },
+                                onUpdateIdentity = viewModel::updateProfileIdentity,
+                                onSetSignatureTrack = viewModel::setProfileSignatureTrack,
+                                onSetDailyGoal = viewModel::setProfileDailyGoalMinutes,
+                                onPlayTrack = { track -> viewModel.playTrack(track, allTracks) },
+                                onPlayMoodCluster = viewModel::shuffleAndPlay,
+                                onPublishCloudBlend = {
+                                    viewModel.publishMySonicBlendToCloud { msg ->
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    }
+                                },
+                                onMatchFriendBlend = { rawCode ->
+                                    viewModel.matchFriendBlendCode(rawCode) { msg ->
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    }
+                                },
+                                onClearBlendResult = viewModel::clearSonicBlendResult,
+                                onFeedback = { msg ->
+                                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                                },
+                                bottomContentPadding = bottomOverlayPadding
+                            )
+                        }
                     }
 
-                    // Persistent MiniPlayer hovering gently above Bottom Bar
+                    // Persistent MiniPlayer hovering gently above Floating Liquid Glass Dock
                     val currentTrack = playbackState.currentTrack
                     if (currentTrack != null) {
                         val progress = if (playbackState.durationMs > 0L) {
@@ -799,12 +894,14 @@ fun KyoutifyApp(
                             track = currentTrack,
                             isPlaying = playbackState.isPlaying,
                             progressFraction = progress,
+                            activeAudioLabPreset = mixerState.audioLabPreset,
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onSkipNext = viewModel::skipNext,
+                            onSkipPrevious = viewModel::skipPrevious,
                             onOpenNowPlaying = { showNowPlaying = true },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
                                 .then(
                                     if (useNavigationRail) {
                                         Modifier.windowInsetsPadding(WindowInsets.navigationBars)
@@ -812,6 +909,33 @@ fun KyoutifyApp(
                                         Modifier
                                     }
                                 )
+                        )
+                    }
+
+                    // Liquid Glass Snackbar floating cleanly ABOVE MiniPlayerBar so nothing is occluded
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .then(
+                                if (useNavigationRail) {
+                                    Modifier.windowInsetsPadding(WindowInsets.navigationBars)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(
+                                start = 14.dp,
+                                end = 14.dp,
+                                bottom = if (currentTrack != null) 88.dp else 12.dp
+                            )
+                    ) { snackbarData ->
+                        Snackbar(
+                            snackbarData = snackbarData,
+                            shape = RoundedCornerShape(18.dp),
+                            containerColor = SurfaceElevated.copy(alpha = 0.92f),
+                            contentColor = TextPrimary,
+                            actionColor = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -833,9 +957,24 @@ fun KyoutifyApp(
                     isFavorite = activeTrack.id in favoriteIds,
                     isFetchingRemote = isFetchingRemote,
                     windDownEnabled = mixerState.windDownOnSleepTimer,
+                    playbackSpeed = mixerState.playbackSpeed,
+                    vocalReductionAmount = mixerState.vocalReductionAmount,
+                    activeAudioLabPreset = mixerState.audioLabPreset,
+                    onSelectAudioLabPreset = viewModel::selectAudioLabPreset,
                     onCollapse = { showNowPlaying = false },
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onSeekTo = viewModel::seekTo,
+                    onSeekByDelta = viewModel::seekByDelta,
+                    onToggleAbLoop = viewModel::toggleAbLoopPoint,
+                    onClearAbLoop = viewModel::clearAbLoop,
+                    onToggleKaraoke = viewModel::toggleVocalReduction,
+                    onCycleSpeed = {
+                        val presets = listOf(0.85f, 1.0f, 1.15f, 1.25f, 1.5f)
+                        val cur = mixerState.playbackSpeed
+                        val next = presets.firstOrNull { it > cur + 0.04f } ?: presets.first()
+                        viewModel.setPlaybackSpeed(next)
+                    },
+                    onStartRadio = { target -> viewModel.startSongRadio(target) },
                     onSkipNext = viewModel::skipNext,
                     onSkipPrevious = viewModel::skipPrevious,
                     onToggleShuffle = viewModel::toggleShuffle,
@@ -1064,7 +1203,7 @@ fun KyoutifyApp(
             setupMessage = viewModel.googleSetupMessage,
             isBusy = isSigningIn,
             onSignIn = {
-                val activity = context as? Activity
+                val activity = context.findActivity()
                 if (activity == null) {
                     showAccountDialog = false
                     scope.launch {
@@ -1087,4 +1226,153 @@ fun KyoutifyApp(
             onDismiss = { showAccountDialog = false }
         )
     }
+}
+
+@Composable
+private fun FloatingLiquidGlassDock(
+    isHomeTab: Boolean,
+    isLibraryTab: Boolean,
+    isPlaylistsTab: Boolean,
+    isExploreTab: Boolean,
+    isMixerTab: Boolean,
+    isProfileTab: Boolean,
+    onSelectTab: (KyoutifyRoute) -> Unit
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        LiquidGlassBox(
+            shape = RoundedCornerShape(30.dp),
+            tintColor = primaryColor,
+            elevated = true,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                DockTabItem(
+                    selected = isHomeTab,
+                    label = "Beranda",
+                    icon = KyoutifyIcons.Home,
+                    onClick = { onSelectTab(KyoutifyRoute.Home) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("nav_home")
+                )
+                DockTabItem(
+                    selected = isLibraryTab,
+                    label = "Koleksi",
+                    icon = if (isLibraryTab) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic,
+                    onClick = { onSelectTab(KyoutifyRoute.Library) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("nav_library")
+                )
+                DockTabItem(
+                    selected = isPlaylistsTab,
+                    label = "Playlist",
+                    icon = if (isPlaylistsTab) Icons.AutoMirrored.Rounded.QueueMusic else Icons.AutoMirrored.Outlined.QueueMusic,
+                    onClick = { onSelectTab(KyoutifyRoute.Playlists) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("nav_playlists")
+                )
+                DockTabItem(
+                    selected = isExploreTab,
+                    label = "Online",
+                    icon = KyoutifyIcons.CloudFetch,
+                    onClick = { onSelectTab(KyoutifyRoute.Explore) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("nav_explore")
+                )
+                DockTabItem(
+                    selected = isMixerTab,
+                    label = "Studio",
+                    icon = if (isMixerTab) Icons.Rounded.Tune else Icons.Outlined.Tune,
+                    onClick = { onSelectTab(KyoutifyRoute.Mixer) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("nav_mixer")
+                )
+                DockTabItem(
+                    selected = isProfileTab,
+                    label = "Profil",
+                    icon = if (isProfileTab) Icons.Rounded.Person else Icons.Outlined.Person,
+                    onClick = { onSelectTab(KyoutifyRoute.Profile) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("nav_profile")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockTabItem(
+    selected: Boolean,
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val itemBg = if (selected) {
+        Modifier
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        primaryColor.copy(alpha = 0.30f),
+                        primaryColor.copy(alpha = 0.14f)
+                    )
+                ),
+                shape = RoundedCornerShape(22.dp)
+            )
+    } else {
+        Modifier
+    }
+
+    Column(
+        modifier = modifier
+            .defaultMinSize(minHeight = 52.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .then(itemBg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 2.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) primaryColor else TextMuted,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) TextPrimary else TextMuted,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

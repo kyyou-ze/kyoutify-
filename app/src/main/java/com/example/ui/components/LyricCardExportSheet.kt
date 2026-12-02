@@ -36,14 +36,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
@@ -51,7 +48,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -64,9 +60,9 @@ import com.example.model.LyricLine
 import com.example.model.Track
 import com.example.ui.theme.BgDeep
 import com.example.ui.theme.FrauncesFontFamily
-import com.example.ui.theme.SoftOutlineVariant
-import com.example.ui.theme.SurfaceCard
 import com.example.ui.theme.SurfaceElevated
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -97,11 +93,10 @@ fun LyricCardExportSheet(
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val containerColor = MaterialTheme.colorScheme.primaryContainer
-    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceElevated
+        containerColor = SurfaceElevated.copy(alpha = 0.96f)
     ) {
         Column(
             modifier = Modifier
@@ -112,20 +107,21 @@ fun LyricCardExportSheet(
         ) {
             Text(
                 text = "Ekspor Kartu Kutipan Lirik",
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleLarge,
+                color = TextPrimary
             )
             Text(
                 text = "Pilih hingga 4 baris lirik untuk dijadikan gambar kutipan estetik",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = TextSecondary
             )
 
             // Live Mini Card Preview
             val previewQuotes = selectedIndices.sorted().mapNotNull { selectableLines.getOrNull(it) }
-            Surface(
+            LiquidGlassCard(
                 shape = RoundedCornerShape(22.dp),
-                color = containerColor.copy(alpha = 0.7f),
-                border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.35f)),
+                tintColor = primaryColor,
+                elevated = true,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -141,13 +137,14 @@ fun LyricCardExportSheet(
                             Text(
                                 text = track.title,
                                 style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = track.artist,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = TextSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -158,7 +155,7 @@ fun LyricCardExportSheet(
                         Text(
                             text = "Pilih minimal 1 baris lirik di bawah…",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = TextSecondary
                         )
                     } else {
                         previewQuotes.forEach { q ->
@@ -168,7 +165,7 @@ fun LyricCardExportSheet(
                                     fontFamily = FrauncesFontFamily,
                                     fontWeight = FontWeight.SemiBold
                                 ),
-                                color = onSurfaceColor
+                                color = TextPrimary
                             )
                             q.secondaryText?.let { sec ->
                                 Text(
@@ -197,22 +194,20 @@ fun LyricCardExportSheet(
             ) {
                 itemsIndexed(selectableLines) { index, line ->
                     val checked = index in selectedIndices
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (checked) containerColor.copy(alpha = 0.45f) else SurfaceCard,
-                        border = BorderStroke(0.5.dp, SoftOutlineVariant),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                if (checked) {
-                                    selectedIndices.remove(index)
-                                } else if (selectedIndices.size < 4) {
-                                    selectedIndices.add(index)
-                                } else {
-                                    onFeedback("Maksimal 4 baris lirik per kartu")
-                                }
+                    LiquidGlassCard(
+                        shape = RoundedCornerShape(14.dp),
+                        tintColor = primaryColor,
+                        elevated = checked,
+                        onClick = {
+                            if (checked) {
+                                selectedIndices.remove(index)
+                            } else if (selectedIndices.size < 4) {
+                                selectedIndices.add(index)
+                            } else {
+                                onFeedback("Maksimal 4 baris lirik per kartu")
                             }
+                        },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -227,6 +222,7 @@ fun LyricCardExportSheet(
                                 Text(
                                     text = line.text,
                                     style = MaterialTheme.typography.bodyMedium,
+                                    color = TextPrimary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -234,7 +230,7 @@ fun LyricCardExportSheet(
                                     Text(
                                         text = sec,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = TextSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -249,9 +245,9 @@ fun LyricCardExportSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                LiquidGlassButton(
                     onClick = {
-                        if (previewQuotes.isEmpty()) return@OutlinedButton
+                        if (previewQuotes.isEmpty()) return@LiquidGlassButton
                         scope.launch {
                             val saved = saveLyricCardToGallery(
                                 context = context,
@@ -269,18 +265,19 @@ fun LyricCardExportSheet(
                         }
                     },
                     enabled = previewQuotes.isNotEmpty(),
+                    prominent = false,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("save_lyric_card_button")
                 ) {
                     Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Simpan Gambar")
+                    Text("Simpan", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
-                Button(
+                LiquidGlassButton(
                     onClick = {
-                        if (previewQuotes.isEmpty()) return@Button
+                        if (previewQuotes.isEmpty()) return@LiquidGlassButton
                         scope.launch {
                             val shareUri = renderAndGetShareUri(
                                 context = context,
@@ -305,13 +302,14 @@ fun LyricCardExportSheet(
                         }
                     },
                     enabled = previewQuotes.isNotEmpty(),
+                    prominent = true,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("share_lyric_card_button")
                 ) {
                     Icon(KyoutifyIcons.ShareCard, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Bagikan")
+                    Text("Bagikan", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

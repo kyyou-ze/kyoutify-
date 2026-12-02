@@ -37,6 +37,8 @@ import com.example.ui.theme.BgDeep
 import com.example.ui.theme.FrauncesFontFamily
 import com.example.ui.theme.SageContainer
 import com.example.ui.theme.SurfaceBase
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -103,77 +105,83 @@ fun KyoutifySplashOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            SageContainer.copy(alpha = 0.36f),
-                            SurfaceBase,
-                            BgDeep
-                        )
-                    )
-                )
+                .background(BgDeep)
                 .testTag("kyoutify_loading_screen"),
             contentAlignment = Alignment.Center
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(32.dp)
-            ) {
-                // Spotify-inspired animated "kyoutify" wordmark without an icon
-                Row(
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    wordmark.forEachIndexed { index, ch ->
-                        Text(
-                            text = ch.toString(),
-                            style = MaterialTheme.typography.displaySmall.copy(
-                                fontFamily = FrauncesFontFamily,
-                                fontSize = 44.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = (-0.5).sp
-                            ),
-                            color = if (index == 0) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onBackground
-                            },
-                            modifier = Modifier
-                                .alpha(letterAlphas[index].value)
-                                .offset { IntOffset(0, letterOffsets[index].value.roundToInt()) }
-                                .scale(letterScales[index].value)
+            LiquidGlassBackdrop()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                SageContainer.copy(alpha = 0.28f),
+                                SurfaceBase.copy(alpha = 0.52f),
+                                BgDeep.copy(alpha = 0.85f)
+                            )
                         )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Soft sage accent sweep bar under the wordmark
-                Box(
-                    modifier = Modifier
-                        .width(128.dp)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(32.dp)
                 ) {
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        wordmark.forEachIndexed { index, ch ->
+                            Text(
+                                text = ch.toString(),
+                                style = MaterialTheme.typography.displaySmall.copy(
+                                    fontFamily = FrauncesFontFamily,
+                                    fontSize = 44.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = (-0.5).sp
+                                ),
+                                color = if (index == 0) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    TextPrimary
+                                },
+                                modifier = Modifier
+                                    .alpha(letterAlphas[index].value)
+                                    .offset { IntOffset(0, letterOffsets[index].value.roundToInt()) }
+                                    .scale(letterScales[index].value)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
                     Box(
                         modifier = Modifier
-                            .width(128.dp * underlineProgress.value)
+                            .width(128.dp)
                             .height(3.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(MaterialTheme.colorScheme.primary)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(128.dp * underlineProgress.value)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        modifier = Modifier.alpha(subtitleAlpha.value)
                     )
                 }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.alpha(subtitleAlpha.value)
-                )
             }
         }
     }

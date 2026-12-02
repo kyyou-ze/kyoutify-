@@ -1,0 +1,145 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Cloud-synced Kyoutify listener profile and sonic passport summary.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "alias": {
+          "type": "string",
+          "description": "Listener display alias shown on Sonic Passport."
+        },
+        "bio": {
+          "type": "string",
+          "description": "Short personal listening bio."
+        },
+        "dailyGoalMinutes": {
+          "type": "integer",
+          "description": "Target daily music focus minutes (10 to 600)."
+        },
+        "archetype": {
+          "type": "string",
+          "description": "Computed listener archetype label."
+        },
+        "totalMinutes": {
+          "type": "integer",
+          "description": "Cumulative minutes listened synced from device."
+        },
+        "totalPlays": {
+          "type": "integer",
+          "description": "Cumulative track plays synced from device."
+        },
+        "topArtist": {
+          "type": "string",
+          "description": "Most listened artist name."
+        },
+        "signatureTitle": {
+          "type": "string",
+          "description": "Pinned signature track title."
+        },
+        "signatureArtist": {
+          "type": "string",
+          "description": "Pinned signature track artist."
+        },
+        "accentTheme": {
+          "type": "string",
+          "description": "Preferred soft palette theme key."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial profile creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "alias",
+        "dailyGoalMinutes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SonicBlend": {
+      "title": "SonicBlend",
+      "description": "Shareable Sonic Blend taste summary published by an authenticated Kyoutify listener for friend compatibility matching.",
+      "type": "object",
+      "properties": {
+        "blendCode": {
+          "type": "string",
+          "description": "Short unique blend lookup ID (e.g. KYB8F2A9A1)."
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the blend owner."
+        },
+        "alias": {
+          "type": "string",
+          "description": "Listener display alias."
+        },
+        "archetypeTitle": {
+          "type": "string",
+          "description": "Computed listener archetype label."
+        },
+        "badgeCode": {
+          "type": "string",
+          "description": "Short archetype code."
+        },
+        "payloadCode": {
+          "type": "string",
+          "description": "Compact KYB1: encoded taste profile payload."
+        },
+        "topArtist": {
+          "type": "string",
+          "description": "Top listened artist name."
+        },
+        "accentTheme": {
+          "type": "string",
+          "description": "Preferred soft palette theme key."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial blend creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "blendCode",
+        "ownerUid",
+        "alias",
+        "archetypeTitle",
+        "badgeCode",
+        "payloadCode",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Owner-isolated listener profile and sonic passport summary."
+    },
+    "/sonicBlends/{blendCode}": {
+      "schema": {
+        "$ref": "#/entities/SonicBlend"
+      },
+      "description": "Shareable Sonic Blend card readable by code lookup (get-only, owner-scoped writes)."
+    }
+  }
+}
