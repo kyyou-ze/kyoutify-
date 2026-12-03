@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -109,3 +109,23 @@ jobs:
           name: kyoutify-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      # Publikasikan APK ke GitHub Releases supaya situs unduhan
+      # (kyoutify-web) bisa mengambil build terbaru secara otomatis.
+      - name: Publish APK to GitHub Release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Kyoutify build #${{ github.run_number }}
+          body: |
+            APK debug Kyoutify dari GitHub Actions.
+
+            - Build: #${{ github.run_number }}
+            - Commit: `${{ github.sha }}`
+            - Tanggal: ${{ github.event.repository.updated_at }}
+          files: app/build/outputs/apk/debug/*.apk
+          fail_on_unmatched_files: true
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
