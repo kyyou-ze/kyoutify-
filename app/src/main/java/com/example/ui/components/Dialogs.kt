@@ -32,15 +32,18 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -58,9 +61,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.BuildConfig
 import com.example.model.LrcParser
 import com.example.model.PlaylistSummary
 import com.example.model.Track
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.KyoutifyAccentTheme
 import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextPrimary
@@ -660,8 +665,21 @@ fun ThemeAndBackupSheet(
     onImportBackup: () -> Unit,
     onOpenFolderBlacklist: () -> Unit = {},
     onOpenLibraryHealth: () -> Unit = {},
+    isCheckingUpdate: Boolean = false,
+    updateStatusMessage: String? = null,
+    customUpdateSource: String = "",
+    hasPendingUpdate: Boolean = false,
+    onCheckForUpdate: () -> Unit = {},
+    onOpenUpdateDetails: () -> Unit = {},
+    onSaveCustomUpdateSource: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    var editingUpdateSource by remember { mutableStateOf(false) }
+    var draftUpdateSource by remember(customUpdateSource) {
+        mutableStateOf(
+            customUpdateSource.ifBlank { BuildConfig.UPDATE_MANIFEST_URL.ifBlank { BuildConfig.UPDATE_REPO } }
+        )
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = SurfaceElevated.copy(alpha = 0.96f)
@@ -859,6 +877,108 @@ fun ThemeAndBackupSheet(
                         Icon(KyoutifyIcons.HealthScan, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Cek Duplikat", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Pembaruan Aplikasi",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextSecondary
+                    )
+                    Text(
+                        text = "v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LiquidGlassButton(
+                        onClick = onCheckForUpdate,
+                        enabled = !isCheckingUpdate,
+                        prominent = hasPendingUpdate,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("check_updates_button")
+                    ) {
+                        if (isCheckingUpdate) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isCheckingUpdate) "Memeriksa…" else "Periksa Pembaruan",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (hasPendingUpdate) {
+                        LiquidGlassButton(
+                            onClick = {
+                                onDismiss()
+                                onOpenUpdateDetails()
+                            },
+                            prominent = true,
+                            modifier = Modifier.testTag("open_update_details_from_sheet_button")
+                        ) {
+                            Icon(KyoutifyIcons.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Update", maxLines = 1)
+                        }
+                    }
+                }
+
+                if (!updateStatusMessage.isNullOrBlank()) {
+                    Text(
+                        text = updateStatusMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (hasPendingUpdate) MaterialTheme.colorScheme.primary else TextSecondary
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = { editingUpdateSource = !editingUpdateSource }) {
+                        Text(
+                            text = if (editingUpdateSource) "Tutup Sumber Rilis" else "Atur Sumber Rilis",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary
+                        )
+                    }
+                }
+
+                if (editingUpdateSource) {
+                    LiquidGlassTextField(
+                        value = draftUpdateSource,
+                        onValueChange = { draftUpdateSource = it },
+                        label = { Text("Repo GitHub (owner/repo) atau URL JSON") },
+                        placeholder = { Text("contoh: user/kyoutify") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    LiquidGlassButton(
+                        onClick = {
+                            onSaveCustomUpdateSource(draftUpdateSource.trim())
+                            editingUpdateSource = false
+                        },
+                        prominent = false,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Simpan & Periksa Sekarang")
                     }
                 }
             }

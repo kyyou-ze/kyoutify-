@@ -17,8 +17,16 @@ android {
     applicationId = "com.aistudio.kyoutify.mxqplz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    val ciBuildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+    versionCode = if (ciBuildNumber != null) ciBuildNumber + 10 else 2
+    versionName = if (ciBuildNumber != null) "1.1.$ciBuildNumber" else "1.1"
+
+    val updateRepo = (System.getenv("KYOUTIFY_UPDATE_REPO")
+      ?: System.getenv("GITHUB_REPOSITORY")
+      ?: "").trim().replace("\"", "\\\"")
+    val updateManifestUrl = (System.getenv("KYOUTIFY_UPDATE_URL") ?: "").trim().replace("\"", "\\\"")
+    buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
+    buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

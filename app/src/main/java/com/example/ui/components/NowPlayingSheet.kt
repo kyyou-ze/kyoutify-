@@ -78,7 +78,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -122,7 +125,7 @@ import kotlin.math.abs
 fun NowPlayingScreen(
     playbackState: PlaybackUiState,
     lyrics: LyricsData,
-    visualizerBars: List<Float>,
+    visualizerBarsFlow: StateFlow<List<Float>>,
     isFavorite: Boolean,
     isFetchingRemote: Boolean = false,
     windDownEnabled: Boolean = true,
@@ -481,7 +484,9 @@ fun NowPlayingScreen(
                 val availableHeight = maxHeight
                 val isWide = availableWidth >= 700.dp
 
-                val artworkGestureModifier = Modifier.pointerInput(track.id, playbackState.durationMs, playbackState.positionMs) {
+                val latestPositionMs by rememberUpdatedState(playbackState.positionMs)
+                val latestDurationMs by rememberUpdatedState(playbackState.durationMs)
+                val artworkGestureModifier = Modifier.pointerInput(track.id) {
                     var accum = 0f
                     detectHorizontalDragGestures(
                         onDragStart = { accum = 0f },
@@ -494,9 +499,10 @@ fun NowPlayingScreen(
                         onDragCancel = { gestureSeekDeltaMs = null },
                         onDragEnd = {
                             val delta = gestureSeekDeltaMs ?: 0L
-                            if (abs(delta) >= 1000L && playbackState.durationMs > 0L) {
-                                val target = (playbackState.positionMs + delta)
-                                    .coerceIn(0L, playbackState.durationMs)
+                            val dur = latestDurationMs
+                            if (abs(delta) >= 1000L && dur > 0L) {
+                                val target = (latestPositionMs + delta)
+                                    .coerceIn(0L, dur)
                                 onSeekTo(target)
                             }
                             gestureSeekDeltaMs = null
@@ -543,8 +549,8 @@ fun NowPlayingScreen(
                                 }
                             }
                             Spacer(modifier = Modifier.height(14.dp))
-                            AudioFrequencyVisualizer(
-                                frequencyBands = visualizerBars,
+                            LiveFrequencyVisualizerHost(
+                                visualizerBarsFlow = visualizerBarsFlow,
                                 isPlaying = playbackState.isPlaying,
                                 modifier = Modifier
                                     .fillMaxWidth(0.88f)
@@ -615,8 +621,8 @@ fun NowPlayingScreen(
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(14.dp))
-                                AudioFrequencyVisualizer(
-                                    frequencyBands = visualizerBars,
+                                LiveFrequencyVisualizerHost(
+                                    visualizerBarsFlow = visualizerBarsFlow,
                                     isPlaying = playbackState.isPlaying,
                                     modifier = Modifier
                                         .fillMaxWidth(0.88f)
@@ -1397,6 +1403,20 @@ private fun SeekGestureHudOverlay(
 }
 
 @Composable
+private fun LiveFrequencyVisualizerHost(
+    visualizerBarsFlow: StateFlow<List<Float>>,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val bars by visualizerBarsFlow.collectAsStateWithLifecycle()
+    AudioFrequencyVisualizer(
+        frequencyBands = bars,
+        isPlaying = isPlaying,
+        modifier = modifier
+    )
+}
+
+@Composable
 private fun CoverArtHero(
     track: Track,
     maxArtSize: Dp
@@ -1433,11 +1453,14 @@ private fun SyncedLyricsPanel(
 ) {
     val listState = rememberLazyListState()
 
-    LaunchedEffect(activeLineIndex) {
-        if (activeLineIndex >= 0 && lyrics.isSynced) {
-            listState.animateScrollToItem(
-                index = (activeLineIndex - 2).coerceAtLeast(0)
-            )
+    LaunchedEffect(track.id, lyrics.rawText) {
+        listState.scrollToItem(0)
+    }
+
+    LaunchedEffect(track.id, activeLineIndex, lyrics.lines.size) {
+        if (lyrics.isSynced && activeLineIndex in lyrics.lines.indices) {
+            val target = (activeLineIndex - 2).coerceIn(0, lyrics.lines.lastIndex)
+            listState.animateScrollToItem(index = target)
         }
     }
 
@@ -1578,12 +1601,20 @@ private fun SyncedLyricsPanel(
                             enabled = !isFetchingRemote,
                             size = 36.dp
                         ) {
-                            Icon(
-                                imageVector = KyoutifyIcons.CloudFetch,
-                                contentDescription = "Muat ulang lirik online",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(17.dp)
-                            )
+                            if (isFetchingRemote) {
+                                androidx.compose.material3.CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = KyoutifyIcons.CloudFetch,
+                                    contentDescription = "Muat ulang lirik online",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
                         }
                         LiquidGlassIconButton(
                             onClick = onEditLyrics,

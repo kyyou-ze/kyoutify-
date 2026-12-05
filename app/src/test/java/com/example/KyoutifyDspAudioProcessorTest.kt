@@ -260,4 +260,43 @@ class KyoutifyDspAudioProcessorTest {
             outputEnergy < inputEnergy * 0.4
         )
     }
+
+    @Test
+    fun defaultPlaybackWithoutAutoLevelPreservesExactAmplitudeWithoutVolumePumping() {
+        val processor = KyoutifyDspAudioProcessor()
+        val format = AudioProcessor.AudioFormat(44100, 2, C.ENCODING_PCM_FLOAT)
+        processor.configure(format)
+        processor.updateParameters(
+            eqEnabled = true,
+            bandCenterFreqsHz = listOf(60, 230, 910, 3600, 14000),
+            bandLevelsMb = listOf(0, 0, 0, 0, 0),
+            stereoBalance = 0f,
+            isMono = false,
+            preampDb = 0f,
+            bassBoostStrength = 0,
+            virtualizerStrength = 0,
+            autoLevelEnabled = false,
+            replayGainEnabled = true,
+            replayGainPreampDb = 0f
+        )
+        processor.setActiveTrackReplayGainDb(null)
+        processor.flush()
+
+        val quietFrames = 1024
+        val input = ByteBuffer.allocateDirect(quietFrames * 8).order(ByteOrder.nativeOrder())
+        repeat(quietFrames) {
+            input.putFloat(0.04f)
+            input.putFloat(0.04f)
+        }
+        input.flip()
+
+        processor.queueInput(input)
+        val output = processor.output.order(ByteOrder.nativeOrder())
+        while (output.remaining() >= 8) {
+            val l = output.float
+            val r = output.float
+            assertEquals("Quiet section should not pump louder without Auto-Level", 0.04f, l, 0.002f)
+            assertEquals(0.04f, r, 0.002f)
+        }
+    }
 }

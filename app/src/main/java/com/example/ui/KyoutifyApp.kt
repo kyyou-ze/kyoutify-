@@ -2,15 +2,20 @@ package com.example.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -35,10 +40,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
@@ -100,6 +103,8 @@ import com.example.ui.components.PlaylistEditorDialog
 import com.example.ui.components.PomodoroFocusSheet
 import com.example.ui.components.ThemeAndBackupSheet
 import com.example.ui.components.TrackTagEditorDialog
+import com.example.ui.components.InAppUpdateBanner
+import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.navigation.KyoutifyRoute
 import com.example.data.repository.OnlineSort
 import com.example.ui.screens.AudioMixerScreen
@@ -145,7 +150,6 @@ fun KyoutifyApp(
     val daylistMix by viewModel.daylistMix.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val mixerState by viewModel.mixerState.collectAsStateWithLifecycle()
-    val visualizerBars by viewModel.visualizerBars.collectAsStateWithLifecycle()
     val currentLyrics by viewModel.currentLyrics.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
     val libraryHealthReport by viewModel.libraryHealthReport.collectAsStateWithLifecycle()
@@ -165,6 +169,11 @@ fun KyoutifyApp(
     val sonicBlendResult by viewModel.sonicBlendResult.collectAsStateWithLifecycle()
     val isLoadingBlend by viewModel.isLoadingBlend.collectAsStateWithLifecycle()
     val publishedBlendCode by viewModel.publishedBlendCode.collectAsStateWithLifecycle()
+    val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
+    val isUpdateBannerDismissed by viewModel.isUpdateBannerDismissed.collectAsStateWithLifecycle()
+    val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
+    val updateStatusMessage by viewModel.updateStatusMessage.collectAsStateWithLifecycle()
+    val customUpdateSource by viewModel.customUpdateSource.collectAsStateWithLifecycle()
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -303,6 +312,7 @@ fun KyoutifyApp(
     var showLibraryHealthSheet by remember { mutableStateOf(false) }
     var showPomodoroSheet by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
     var isSigningIn by remember { mutableStateOf(false) }
 
     val triggerAutoFetch: (Track, Boolean, Boolean) -> Unit = { targetTrack, forceLyrics, forceArtwork ->
@@ -324,19 +334,28 @@ fun KyoutifyApp(
         }
     }
 
-    val playOnline: (com.example.model.OnlineTrack, Boolean) -> Unit = { target, playWholeItem ->
-        val handler: (Boolean) -> Unit = { ok ->
-            scope.launch {
-                snackbarHostState.showSnackbar(
-                    if (ok) "Memutar \"${target.title}\" dari Internet Archive"
-                    else "File audio tidak ditemukan untuk lagu ini"
-                )
+    val playOnline: (com.example.model.OnlineTrack, Boolean) -> Unit = { target, playQueue ->
+        if (playQueue) {
+            viewModel.playOnlineCollection(target) { queuedCount ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        when {
+                            queuedCount > 1 -> "Memutar $queuedCount lagu berurutan mulai \"${target.title}\""
+                            queuedCount == 1 -> "Memutar \"${target.title}\""
+                            else -> "File audio tidak ditemukan untuk lagu ini"
+                        }
+                    )
+                }
             }
-        }
-        if (playWholeItem) {
-            viewModel.playOnlineCollection(target, handler)
         } else {
-            viewModel.playOnlineTrack(target, handler)
+            viewModel.playOnlineTrack(target) { ok ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (ok) "Memutar \"${target.title}\""
+                        else "File audio tidak ditemukan untuk lagu ini"
+                    )
+                }
+            }
         }
     }
 
@@ -344,6 +363,7 @@ fun KyoutifyApp(
         if (viewModel.onlineTracks.value.isEmpty() && viewModel.onlineError.value == null) {
             viewModel.loadOnlineMusic()
         }
+        viewModel.checkForAppUpdates(manual = false)
     }
 
     LaunchedEffect(Unit) {
@@ -412,7 +432,7 @@ fun KyoutifyApp(
                     ) {
                         Spacer(modifier = Modifier.weight(1f))
                         NavigationRailItem(
-                            selected = isHomeTab,
+                            selected = isHomeTab || isLibraryTab,
                             onClick = { navigateToTopTab(KyoutifyRoute.Home) },
                             icon = {
                                 Icon(
@@ -429,25 +449,6 @@ fun KyoutifyApp(
                                 indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
                             ),
                             modifier = Modifier.testTag("nav_home")
-                        )
-                        NavigationRailItem(
-                            selected = isLibraryTab,
-                            onClick = { navigateToTopTab(KyoutifyRoute.Library) },
-                            icon = {
-                                Icon(
-                                    if (isLibraryTab) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic,
-                                    contentDescription = "Koleksi"
-                                )
-                            },
-                            label = { Text("Koleksi", maxLines = 1) },
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                unselectedIconColor = TextMuted,
-                                unselectedTextColor = TextMuted,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-                            ),
-                            modifier = Modifier.testTag("nav_library")
                         )
                         NavigationRailItem(
                             selected = isPlaylistsTab,
@@ -536,8 +537,7 @@ fun KyoutifyApp(
                 bottomBar = {
                     if (!useNavigationRail) {
                         FloatingLiquidGlassDock(
-                            isHomeTab = isHomeTab,
-                            isLibraryTab = isLibraryTab,
+                            isHomeTab = isHomeTab || isLibraryTab,
                             isPlaylistsTab = isPlaylistsTab,
                             isExploreTab = isExploreTab,
                             isMixerTab = isMixerTab,
@@ -552,11 +552,32 @@ fun KyoutifyApp(
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    NavHost(
-                        navController = navController,
-                        startDestination = KyoutifyRoute.Home,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        val pendingUpdate = availableUpdate
+                        AnimatedVisibility(
+                            visible = pendingUpdate != null && !isUpdateBannerDismissed && !showSplash,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
+                            if (pendingUpdate != null) {
+                                InAppUpdateBanner(
+                                    updateInfo = pendingUpdate,
+                                    onOpenDetails = { showUpdateDialog = true },
+                                    onDismissSession = viewModel::dismissUpdateBannerForSession
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            NavHost(
+                                navController = navController,
+                                startDestination = KyoutifyRoute.Home,
+                                modifier = Modifier.fillMaxSize()
+                            ) {
                         composable<KyoutifyRoute.Home> {
                             HomeScreen(
                                 allTracks = allTracks,
@@ -572,6 +593,9 @@ fun KyoutifyApp(
                                 profileAlias = mixerState.profileAlias,
                                 currentTrackId = playbackState.currentTrack?.id,
                                 isPlaying = playbackState.isPlaying,
+                                totalListeningMinutes = listeningStats.totalMinutes,
+                                totalListeningPlays = listeningStats.totalPlays,
+                                activeEqPreset = mixerState.selectedPreset,
                                 daylistMix = daylistMix,
                                 activeAudioLabPreset = mixerState.audioLabPreset,
                                 onSelectAudioLabPreset = { preset ->
@@ -584,10 +608,14 @@ fun KyoutifyApp(
                                 onPlayTrackList = viewModel::shuffleAndPlay,
                                 onPlayOnline = { target -> playOnline(target, false) },
                                 onOpenPlaylist = { id -> navController.navigate(KyoutifyRoute.PlaylistDetail(id)) },
-                                onOpenLibrary = { navigateToTopTab(KyoutifyRoute.Library) },
+                                onOpenLibrary = { navController.navigate(KyoutifyRoute.Library) },
                                 onOpenPlaylists = { navigateToTopTab(KyoutifyRoute.Playlists) },
                                 onOpenMixer = { navigateToTopTab(KyoutifyRoute.Mixer) },
                                 onOpenExplore = { navigateToTopTab(KyoutifyRoute.Explore) },
+                                onExploreMoodQuery = { moodQuery ->
+                                    viewModel.loadOnlineMusic(moodQuery, OnlineSort.RELEVANT)
+                                    navigateToTopTab(KyoutifyRoute.Explore)
+                                },
                                 onReloadOnline = { viewModel.loadOnlineMusic() },
                                 onOpenProfile = { navController.navigate(KyoutifyRoute.Profile) },
                                 bottomContentPadding = bottomOverlayPadding
@@ -678,6 +706,7 @@ fun KyoutifyApp(
                                         snackbarHostState.showSnackbar("Memutar Radio Lagu \"${track.title}\"")
                                     }
                                 },
+                                onBack = { navController.popBackStack() },
                                 bottomContentPadding = bottomOverlayPadding
                             )
                         }
@@ -814,6 +843,7 @@ fun KyoutifyApp(
                             ProfileScreen(
                                 account = googleAccount,
                                 isGoogleConfigured = viewModel.isGoogleSignInConfigured,
+                                googleSetupMessage = viewModel.googleSetupMessage,
                                 cloudProfileState = cloudProfileState,
                                 isSyncingCloud = isSyncingCloudProfile,
                                 isSigningIn = isSigningIn,
@@ -881,6 +911,8 @@ fun KyoutifyApp(
                             )
                         }
                     }
+                        } // end NavHost container Box
+                    } // end Column holding in-app update banner + NavHost
 
                     // Persistent MiniPlayer hovering gently above Floating Liquid Glass Dock
                     val currentTrack = playbackState.currentTrack
@@ -953,7 +985,7 @@ fun KyoutifyApp(
                 NowPlayingScreen(
                     playbackState = playbackState,
                     lyrics = currentLyrics,
-                    visualizerBars = visualizerBars,
+                    visualizerBarsFlow = viewModel.visualizerBars,
                     isFavorite = activeTrack.id in favoriteIds,
                     isFetchingRemote = isFetchingRemote,
                     windDownEnabled = mixerState.windDownOnSleepTimer,
@@ -1153,6 +1185,13 @@ fun KyoutifyApp(
                 showLibraryHealthSheet = true
                 viewModel.scanLibraryHealth()
             },
+            isCheckingUpdate = isCheckingUpdate,
+            updateStatusMessage = updateStatusMessage,
+            customUpdateSource = customUpdateSource,
+            hasPendingUpdate = availableUpdate != null,
+            onCheckForUpdate = { viewModel.checkForAppUpdates(manual = true) },
+            onOpenUpdateDetails = { showUpdateDialog = true },
+            onSaveCustomUpdateSource = viewModel::saveCustomUpdateSource,
             onDismiss = { showThemeBackupSheet = false }
         )
     }
@@ -1226,12 +1265,41 @@ fun KyoutifyApp(
             onDismiss = { showAccountDialog = false }
         )
     }
+
+    val dialogUpdate = availableUpdate
+    if (showUpdateDialog && dialogUpdate != null) {
+        UpdateAvailableDialog(
+            updateInfo = dialogUpdate,
+            onDownloadUpdate = { info ->
+                showUpdateDialog = false
+                val targetUrl = info.preferredOpenUrl
+                try {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    )
+                } catch (_: ActivityNotFoundException) {
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Tidak ada browser untuk membuka tautan pembaruan")
+                    }
+                }
+            },
+            onSkipVersion = { tag ->
+                showUpdateDialog = false
+                viewModel.skipUpdateVersion(tag)
+                scope.launch {
+                    snackbarHostState.showSnackbar("Versi $tag dilewati")
+                }
+            },
+            onDismiss = { showUpdateDialog = false }
+        )
+    }
 }
 
 @Composable
 private fun FloatingLiquidGlassDock(
     isHomeTab: Boolean,
-    isLibraryTab: Boolean,
     isPlaylistsTab: Boolean,
     isExploreTab: Boolean,
     isMixerTab: Boolean,
@@ -1266,15 +1334,6 @@ private fun FloatingLiquidGlassDock(
                     modifier = Modifier
                         .weight(1f)
                         .testTag("nav_home")
-                )
-                DockTabItem(
-                    selected = isLibraryTab,
-                    label = "Koleksi",
-                    icon = if (isLibraryTab) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic,
-                    onClick = { onSelectTab(KyoutifyRoute.Library) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("nav_library")
                 )
                 DockTabItem(
                     selected = isPlaylistsTab,

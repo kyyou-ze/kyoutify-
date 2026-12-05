@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
@@ -121,10 +122,16 @@ fun LibraryScreen(
     onEditMoodTags: (Track) -> Unit = {},
     onAutoFetchMetadata: (Track) -> Unit = {},
     onStartRadio: (Track) -> Unit = {},
+    onBack: (() -> Unit)? = null,
     bottomContentPadding: Dp,
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val dismissKeyboard = {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
     var toolsMenuExpanded by remember { mutableStateOf(false) }
 
     BackHandler(enabled = groupMode != LibraryGroupMode.SONGS && selectedGroupKey != null) {
@@ -138,12 +145,26 @@ fun LibraryScreen(
     ) {
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Top editorial header with 3 spacious >=48dp Liquid Glass actions
+        // Top editorial header with back button (since Koleksi lives under Beranda) + actions
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (onBack != null) {
+                LiquidGlassIconButton(
+                    onClick = onBack,
+                    size = 48.dp,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.testTag("library_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Kembali ke Beranda",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Koleksi",
@@ -262,7 +283,7 @@ fun LibraryScreen(
         LiquidGlassTextField(
             value = searchQuery,
             onValueChange = onSearchQueryChange,
-            placeholder = { Text("Cari judul, artis, lirik, atau folder…") },
+            placeholder = { Text("Cari judul, artis, pencipta, lirik, atau folder…") },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Rounded.Search,
@@ -286,7 +307,7 @@ fun LibraryScreen(
                 }
             },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+            keyboardActions = KeyboardActions(onSearch = { dismissKeyboard() }),
             modifier = Modifier.testTag("library_search_input")
         )
 
@@ -321,7 +342,10 @@ fun LibraryScreen(
                 item {
                     LiquidGlassPill(
                         selected = true,
-                        onClick = onShufflePlay,
+                        onClick = {
+                            dismissKeyboard()
+                            onShufflePlay()
+                        },
                         accentColor = MaterialTheme.colorScheme.primary,
                         contentPadding = PaddingValues(horizontal = 13.dp, vertical = 9.dp),
                         modifier = Modifier.testTag("shuffle_all_button")
@@ -489,7 +513,10 @@ fun LibraryScreen(
                         LibraryGroupRow(
                             group = group,
                             mode = groupMode,
-                            onClick = { onSelectGroupKey(group.name) }
+                            onClick = {
+                                dismissKeyboard()
+                                onSelectGroupKey(group.name)
+                            }
                         )
                     }
                 }
@@ -532,15 +559,24 @@ fun LibraryScreen(
                         isFavorite = track.id in favoriteIds,
                         hasLyrics = track.id in trackIdsWithLyrics,
                         matchedViaLyric = track.id in lyricMatchedTrackIds,
-                        onClick = { onTrackClick(track) },
+                        onClick = {
+                            dismissKeyboard()
+                            onTrackClick(track)
+                        },
                         onToggleFavorite = { onToggleFavorite(track.id) },
-                        onPlayNext = { onPlayNext(track) },
+                        onPlayNext = {
+                            dismissKeyboard()
+                            onPlayNext(track)
+                        },
                         onAddToPlaylist = { onAddToPlaylist(track) },
                         onEditLyrics = { onEditLyrics(track) },
                         onEditMetadata = { onEditMetadata(track) },
                         onEditMoodTags = { onEditMoodTags(track) },
                         onAutoFetchMetadata = { onAutoFetchMetadata(track) },
-                        onStartRadio = { onStartRadio(track) }
+                        onStartRadio = {
+                            dismissKeyboard()
+                            onStartRadio(track)
+                        }
                     )
                 }
             }

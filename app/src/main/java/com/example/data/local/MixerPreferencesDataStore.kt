@@ -60,6 +60,8 @@ class MixerPreferencesDataStore(private val context: Context) {
         val REVERB_AMOUNT = floatPreferencesKey("reverb_amount")
         val SPATIAL_8D_AMOUNT = floatPreferencesKey("spatial_8d_amount")
         val VINYL_WARMTH_AMOUNT = floatPreferencesKey("vinyl_warmth_amount")
+        val SKIPPED_UPDATE_TAG = stringPreferencesKey("skipped_update_tag")
+        val CUSTOM_UPDATE_SOURCE = stringPreferencesKey("custom_update_source")
     }
 
     val mixerSettingsFlow: Flow<AudioMixerState> = context.mixerDataStore.data.map { prefs ->
@@ -158,6 +160,26 @@ class MixerPreferencesDataStore(private val context: Context) {
             prefs[Keys.REVERB_AMOUNT] = state.reverbAmount
             prefs[Keys.SPATIAL_8D_AMOUNT] = state.spatial8dAmount
             prefs[Keys.VINYL_WARMTH_AMOUNT] = state.vinylWarmthAmount
+        }
+    }
+
+    val skippedUpdateTagFlow: Flow<String> = context.mixerDataStore.data.map { prefs ->
+        prefs[Keys.SKIPPED_UPDATE_TAG].orEmpty()
+    }
+
+    val customUpdateSourceFlow: Flow<String> = context.mixerDataStore.data.map { prefs ->
+        prefs[Keys.CUSTOM_UPDATE_SOURCE].orEmpty()
+    }
+
+    suspend fun setSkippedUpdateTag(tag: String) {
+        context.mixerDataStore.edit { prefs ->
+            prefs[Keys.SKIPPED_UPDATE_TAG] = tag.trim()
+        }
+    }
+
+    suspend fun setCustomUpdateSource(source: String) {
+        context.mixerDataStore.edit { prefs ->
+            prefs[Keys.CUSTOM_UPDATE_SOURCE] = source.trim()
         }
     }
 }

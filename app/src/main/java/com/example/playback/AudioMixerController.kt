@@ -40,6 +40,9 @@ class AudioMixerController(
 
     private var onPlaybackParamsChanged: ((Float, Float) -> Unit)? = null
     private var onSkipSilenceChanged: ((Boolean) -> Unit)? = null
+    private var lastAppliedSpeed: Float? = null
+    private var lastAppliedPitch: Float? = null
+    private var lastAppliedSkipSilence: Boolean? = null
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
     private val deviceCallback = object : AudioDeviceCallback() {
@@ -71,11 +74,14 @@ class AudioMixerController(
     fun setPlaybackParamsCallback(callback: (speed: Float, pitch: Float) -> Unit) {
         onPlaybackParamsChanged = callback
         val s = _state.value
+        lastAppliedSpeed = s.playbackSpeed
+        lastAppliedPitch = s.playbackPitch
         callback(s.playbackSpeed, s.playbackPitch)
     }
 
     fun setSkipSilenceCallback(callback: (Boolean) -> Unit) {
         onSkipSilenceChanged = callback
+        lastAppliedSkipSilence = _state.value.skipSilenceEnabled
         callback(_state.value.skipSilenceEnabled)
     }
 
@@ -447,8 +453,15 @@ class AudioMixerController(
             fire = state.ambientFireVolume,
             vinyl = state.ambientVinylVolume
         )
-        onPlaybackParamsChanged?.invoke(state.playbackSpeed, state.playbackPitch)
-        onSkipSilenceChanged?.invoke(state.skipSilenceEnabled)
+        if (lastAppliedSpeed != state.playbackSpeed || lastAppliedPitch != state.playbackPitch) {
+            lastAppliedSpeed = state.playbackSpeed
+            lastAppliedPitch = state.playbackPitch
+            onPlaybackParamsChanged?.invoke(state.playbackSpeed, state.playbackPitch)
+        }
+        if (lastAppliedSkipSilence != state.skipSilenceEnabled) {
+            lastAppliedSkipSilence = state.skipSilenceEnabled
+            onSkipSilenceChanged?.invoke(state.skipSilenceEnabled)
+        }
     }
 
     fun release() {

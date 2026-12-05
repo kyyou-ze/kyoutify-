@@ -25,6 +25,10 @@ data class Track(
     val fileSizeBytes: Long = 0L,
     val moodTags: List<String> = emptyList(),
     val bookmarkPositionMs: Long = 0L,
+    /** Penerbit / label rekaman atau kanal rilis lagu. */
+    val publisher: String? = null,
+    /** Pencipta / komposer lagu. */
+    val composer: String? = null,
     /** Lagu yang dialirkan dari katalog online (bukan file perangkat). */
     val isOnline: Boolean = false
 ) {

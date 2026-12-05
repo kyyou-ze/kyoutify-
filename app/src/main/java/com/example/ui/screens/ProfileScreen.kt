@@ -127,6 +127,7 @@ import kotlinx.coroutines.launch
 fun ProfileScreen(
     account: GoogleAccount?,
     isGoogleConfigured: Boolean,
+    googleSetupMessage: String = "",
     cloudProfileState: CloudProfileState,
     isSyncingCloud: Boolean,
     isSigningIn: Boolean,
@@ -375,6 +376,7 @@ fun ProfileScreen(
             CloudAccountCard(
                 account = account,
                 isGoogleConfigured = isGoogleConfigured,
+                googleSetupMessage = googleSetupMessage,
                 cloudProfileState = cloudProfileState,
                 isSyncingCloud = isSyncingCloud,
                 isSigningIn = isSigningIn,
@@ -1363,6 +1365,7 @@ private fun SonicAuraIdentityCard(
 private fun CloudAccountCard(
     account: GoogleAccount?,
     isGoogleConfigured: Boolean,
+    googleSetupMessage: String,
     cloudProfileState: CloudProfileState,
     isSyncingCloud: Boolean,
     isSigningIn: Boolean,
@@ -1396,6 +1399,8 @@ private fun CloudAccountCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     val syncStatus = when {
+                        account == null && !isGoogleConfigured ->
+                            googleSetupMessage.ifBlank { "Konfigurasi Firebase belum aktif untuk login Google." }
                         account == null -> "Offline-first — masuk dengan Google untuk menyimpan Paspor Sonic di Firestore."
                         cloudProfileState is CloudProfileState.Loading -> "Memeriksa profil cloud…"
                         cloudProfileState is CloudProfileState.Error -> cloudProfileState.message
@@ -1406,7 +1411,7 @@ private fun CloudAccountCard(
                     Text(
                         text = syncStatus,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (cloudProfileState is CloudProfileState.Error) {
+                        color = if (cloudProfileState is CloudProfileState.Error || (account == null && !isGoogleConfigured)) {
                             MaterialTheme.colorScheme.error
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -1418,7 +1423,7 @@ private fun CloudAccountCard(
             if (account == null) {
                 LiquidGlassButton(
                     onClick = onSignIn,
-                    enabled = isGoogleConfigured && !isSigningIn,
+                    enabled = !isSigningIn,
                     prominent = true,
                     modifier = Modifier
                         .fillMaxWidth()

@@ -108,19 +108,30 @@ object LibrarySearchAndM3u {
     }
 
     /**
-     * Scores a track across title, artist, album, folder, genre, mood tags,
-     * combined metadata (for cross-field queries like "YOASOBI Idol"), and lyrics.
+     * Scores a track across title, artist, album, publisher/label, composer/creator,
+     * folder, genre, mood tags, combined metadata, and lyrics.
+     * Supports optional prefixes such as "penerbit:", "publisher:", "pembuat:", "pencipta:".
      */
     fun scoreTrackMatch(
         queryRaw: String,
         track: Track,
         lyricText: String? = null
     ): Int {
-        val q = normalizeText(queryRaw)
+        val strippedPrefix = queryRaw.trim().replace(
+            Regex("""^(?:penerbit|publisher|label|pembuat|pencipta|komposer|composer|writer|produser|producer|creator)\s*[:=]\s*""", RegexOption.IGNORE_CASE),
+            ""
+        ).trim()
+        val hasCreatorPrefix = strippedPrefix.length < queryRaw.trim().length && strippedPrefix.isNotEmpty()
+        val effectiveRaw = if (hasCreatorPrefix) strippedPrefix else queryRaw
+        val q = normalizeText(effectiveRaw)
         if (q.isEmpty()) return 100
 
         val titleScore = fuzzyMatchScore(q, track.title).let { if (it >= 0) it + 25 else -1 }
-        val artistScore = fuzzyMatchScore(q, track.artist).let { if (it >= 0) it + 18 else -1 }
+        val artistScore = fuzzyMatchScore(q, track.artist).let { if (it >= 0) it + (if (hasCreatorPrefix) 26 else 18) else -1 }
+        val publisherScore = track.publisher?.let { fuzzyMatchScore(q, it) }
+            ?.let { if (it >= 0) it + (if (hasCreatorPrefix) 35 else 20) else -1 } ?: -1
+        val composerScore = track.composer?.let { fuzzyMatchScore(q, it) }
+            ?.let { if (it >= 0) it + (if (hasCreatorPrefix) 35 else 20) else -1 } ?: -1
         val albumScore = fuzzyMatchScore(q, track.album).let { if (it >= 0) it + 8 else -1 }
         val genreScore = track.genre?.let { fuzzyMatchScore(q, it) }?.let { if (it >= 0) it + 6 else -1 } ?: -1
         val moodScore = track.moodTags
@@ -129,7 +140,13 @@ object LibrarySearchAndM3u {
             ?.let { if (it >= 0) it + 10 else -1 } ?: -1
         val folderScore = fuzzyMatchScore(q, track.folderName)
 
-        val combinedMeta = "${track.title} ${track.artist} ${track.album}"
+        val combinedMeta = listOfNotNull(
+            track.title,
+            track.artist,
+            track.publisher,
+            track.composer,
+            track.album
+        ).joinToString(" ")
         val combinedScore = fuzzyMatchScore(q, combinedMeta).let { if (it >= 0) it + 4 else -1 }
 
         val lyricHit = if (q.length >= 2 && !lyricText.isNullOrBlank() && normalizeText(lyricText).contains(q)) {
@@ -141,6 +158,8 @@ object LibrarySearchAndM3u {
         return maxOf(
             titleScore,
             artistScore,
+            publisherScore,
+            composerScore,
             albumScore,
             genreScore,
             moodScore,

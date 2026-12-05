@@ -7,10 +7,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.BuildConfig
 import com.example.auth.GoogleAccount
 import com.example.data.remote.CloudProfileSyncPayload
 import com.example.data.remote.CloudSonicBlendPayload
 import com.example.data.remote.CloudUserProfile
+import com.example.data.repository.AppUpdateChecker
+import com.example.data.repository.AppUpdateInfo
 import com.example.data.repository.AutoFetchOutcome
 import com.example.data.repository.LibraryHealthReport
 import com.example.data.repository.LibrarySearchAndM3u
@@ -23,6 +26,7 @@ import com.example.data.repository.SmartMixEngine
 import com.example.data.repository.SonicBlendEngine
 import com.example.data.repository.SonicBlendProfile
 import com.example.data.repository.SonicBlendResult
+import com.example.data.repository.UpdateCheckResult
 import com.example.model.AudioLabPreset
 import com.example.model.AudioMixerState
 import com.example.model.EqualizerPreset
@@ -36,6 +40,11 @@ import com.example.ui.theme.KyoutifyAccentTheme
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -44,6 +53,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -86,6 +97,7 @@ class KyoutifyViewModel(
     private val repository = container.musicRepository
     private val playback = container.playbackController
     private val mixer = container.audioMixerController
+    private val preferences = container.mixerPreferences
     private val onlineRepository = OnlineMusicRepository
     private val googleAuth = container.googleSignInManager
     private val firestoreProfile = container.firestoreProfileRepository
@@ -135,6 +147,12 @@ class KyoutifyViewModel(
     val onlineSort: StateFlow<OnlineSort> = _onlineSort.asStateFlow()
 
     private var onlineLoadJob: kotlinx.coroutines.Job? = null
+    private var onlineSearchDebounceJob: kotlinx.coroutines.Job? = null
+    private var onlineQueuePopulateJob: kotlinx.coroutines.Job? = null
+    private var autoFetchJob: kotlinx.coroutines.Job? = null
+    private var autoFetchToken: Long = 0L
+    private val autoFetchedOnlineTrackIds = mutableSetOf<Long>()
+    private val autoFetchAttemptCounts = mutableMapOf<Long, Int>()
 
     private val _isLoadingOnline = MutableStateFlow(false)
     val isLoadingOnline: StateFlow<Boolean> = _isLoadingOnline.asStateFlow()
@@ -157,11 +175,30 @@ class KyoutifyViewModel(
     private val _publishedBlendCode = MutableStateFlow<String?>(null)
     val publishedBlendCode: StateFlow<String?> = _publishedBlendCode.asStateFlow()
 
+    private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+    val availableUpdate: StateFlow<AppUpdateInfo?> = _availableUpdate.asStateFlow()
+
+    private val _isUpdateBannerDismissed = MutableStateFlow(false)
+    val isUpdateBannerDismissed: StateFlow<Boolean> = _isUpdateBannerDismissed.asStateFlow()
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+    private val _updateStatusMessage = MutableStateFlow<String?>(null)
+    val updateStatusMessage: StateFlow<String?> = _updateStatusMessage.asStateFlow()
+
+    val customUpdateSource: StateFlow<String> = preferences.customUpdateSourceFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
     val googleAccount: StateFlow<GoogleAccount?> = googleAuth.account
     val isGoogleSignInConfigured: Boolean get() = googleAuth.isConfigured
     val googleSetupMessage: String get() = googleAuth.setupMessage
 
     val playbackState: StateFlow<PlaybackUiState> = playback.uiState
+    val currentArtworkUri: StateFlow<String?> = playbackState
+        .map { it.currentTrack?.artworkUri }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val mixerState: StateFlow<AudioMixerState> = mixer.state
     val visualizerBars: StateFlow<List<Float>> = mixer.visualizerBars
 
@@ -336,19 +373,65 @@ class KyoutifyViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val currentLyrics: StateFlow<LyricsData> = combine(
-        playbackState.map { it.currentTrack }.distinctUntilChanged(),
+        playbackState.map { it.currentTrack }.distinctUntilChangedBy { track ->
+            track?.let { "${it.id}|${it.isOnline}" }
+        },
         _lyricsRefreshTrigger
     ) { track, _ -> track }
         .flatMapLatest { track ->
-            flow {
-                if (track == null) {
-                    emit(LyricsData())
-                } else {
-                    emit(repository.loadLyricsForTrack(track))
-                }
+            if (track == null) {
+                flowOf(LyricsData())
+            } else {
+                repository.observeLyricsForTrack(track)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LyricsData())
+
+    init {
+        viewModelScope.launch {
+            playbackState
+                .map { it.currentTrack }
+                .distinctUntilChangedBy { track ->
+                    track?.let { "${it.id}|${it.title}|${it.artist}|${it.isOnline}" }
+                }
+                .collect { track ->
+                    if (track != null && track.isOnline && track.id !in autoFetchedOnlineTrackIds) {
+                        val attempts = autoFetchAttemptCounts[track.id] ?: 0
+                        if (attempts >= 2) return@collect
+                        val existing = repository.loadLyricsForTrack(track)
+                        if (existing.lines.isEmpty()) {
+                            autoFetchAttemptCounts[track.id] = attempts + 1
+                            autoFetchJob?.cancel()
+                            val myToken = ++autoFetchToken
+                            autoFetchJob = viewModelScope.launch {
+                                _isFetchingRemote.value = true
+                                try {
+                                    val outcome = repository.autoFetchLyricsAndArtwork(
+                                        track = track,
+                                        forceLyrics = true,
+                                        forceArtwork = false
+                                    )
+                                    if (outcome.lyricsFound) {
+                                        autoFetchedOnlineTrackIds.add(track.id)
+                                        _lyricsRefreshTrigger.value += 1
+                                    }
+                                } catch (ce: CancellationException) {
+                                    throw ce
+                                } catch (_: Exception) {
+                                    // Biarkan dicoba ulang saat lagu dipilih lagi atau lewat tombol manual
+                                } finally {
+                                    if (autoFetchToken == myToken) {
+                                        _isFetchingRemote.value = false
+                                    }
+                                }
+                            }
+                        } else {
+                            autoFetchedOnlineTrackIds.add(track.id)
+                        }
+                    }
+                }
+        }
+    }
 
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
@@ -557,34 +640,59 @@ class KyoutifyViewModel(
         forceArtwork: Boolean = false,
         onComplete: (AutoFetchOutcome) -> Unit
     ) {
-        if (_isFetchingRemote.value) return
-        viewModelScope.launch {
+        if (track.isOnline) {
+            autoFetchedOnlineTrackIds.remove(track.id)
+            autoFetchAttemptCounts.remove(track.id)
+        }
+        autoFetchJob?.cancel()
+        val myToken = ++autoFetchToken
+        autoFetchJob = viewModelScope.launch {
             _isFetchingRemote.value = true
-            val outcome = repository.autoFetchLyricsAndArtwork(track, forceLyrics, forceArtwork)
-            _isFetchingRemote.value = false
-            _lyricsRefreshTrigger.value += 1
+            var outcome = AutoFetchOutcome(lyricsFound = false, isSyncedLyrics = false, artworkUpdated = false)
+            try {
+                outcome = repository.autoFetchLyricsAndArtwork(track, forceLyrics, forceArtwork)
+                if (track.isOnline && outcome.lyricsFound) {
+                    autoFetchedOnlineTrackIds.add(track.id)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                // Kembalikan outcome default agar snackbar tetap memberi kabar ke pengguna
+            } finally {
+                if (autoFetchToken == myToken) {
+                    _isFetchingRemote.value = false
+                }
+                _lyricsRefreshTrigger.value += 1
+            }
             onComplete(outcome)
         }
     }
 
-    // Online catalog (Internet Archive)
+    // Online catalog (iTunes Music Search + Internet Archive)
     fun updateOnlineSearchQuery(query: String) {
         _onlineSearchQuery.value = query
+        onlineSearchDebounceJob?.cancel()
+        onlineSearchDebounceJob = viewModelScope.launch {
+            delay(if (query.isBlank()) 180L else 380L)
+            val trimmed = query.trim()
+            val targetSort = if (trimmed.isNotEmpty()) OnlineSort.RELEVANT else OnlineSort.POPULAR
+            _onlineSort.value = targetSort
+            onlineLoadJob?.cancel()
+            onlineLoadJob = viewModelScope.launch {
+                fetchOnlinePage(trimmed, page = 1, sort = targetSort, append = false)
+            }
+        }
     }
 
     fun loadOnlineMusic(
         query: String? = null,
         sort: OnlineSort? = null
     ) {
-        val term = (query ?: _onlineSearchQuery.value).trim()
-        val previousTerm = _onlineSearchQuery.value.trim()
-        val effectiveSort = sort ?: when {
-            term.isNotEmpty() && previousTerm != term -> OnlineSort.RELEVANT
-            term.isNotEmpty() && _onlineSort.value == OnlineSort.POPULAR && query != null -> OnlineSort.RELEVANT
-            term.isEmpty() && _onlineSort.value == OnlineSort.RELEVANT -> OnlineSort.POPULAR
-            else -> _onlineSort.value
-        }
-        _onlineSearchQuery.value = query ?: _onlineSearchQuery.value
+        onlineSearchDebounceJob?.cancel()
+        val rawQuery = query ?: _onlineSearchQuery.value
+        val term = rawQuery.trim()
+        val effectiveSort = sort ?: if (term.isNotEmpty()) OnlineSort.RELEVANT else OnlineSort.POPULAR
+        _onlineSearchQuery.value = rawQuery
         _onlineSort.value = effectiveSort
         onlineLoadJob?.cancel()
         onlineLoadJob = viewModelScope.launch {
@@ -616,6 +724,7 @@ class KyoutifyViewModel(
             _onlinePage.value = page
             _onlineHasMore.value = response.items.isNotEmpty() && merged.size < response.total
         }.onFailure { error ->
+            if (error is CancellationException) throw error
             _onlineError.value = error.message ?: "Gagal memuat lagu online"
         }
         _isLoadingOnline.value = false
@@ -623,6 +732,7 @@ class KyoutifyViewModel(
 
     fun playOnlineTrack(track: OnlineTrack, onResult: (Boolean) -> Unit) {
         if (_resolvingOnlineId.value != null) return
+        onlineQueuePopulateJob?.cancel()
         viewModelScope.launch {
             _resolvingOnlineId.value = track.identifier
             val resolved = runCatching { onlineRepository.resolveSingle(track) }.getOrNull()
@@ -631,26 +741,69 @@ class KyoutifyViewModel(
                 onResult(false)
                 return@launch
             }
-            playback.playTracks(listOf(resolved.toTrack()), 0)
+            val currentTrack = resolved.toTrack()
+            playback.playTracks(listOf(currentTrack), 0)
             onResult(true)
+
+            // Isi antrean sebelum & sesudah lagu ini dari hasil pencarian setelah aliran audio stabil
+            // agar tombol Next/Previous bekerja tanpa berebut bandwidth dengan ExoPlayer.
+            val catalog = _onlineTracks.value
+            if (catalog.size > 1) {
+                onlineQueuePopulateJob = viewModelScope.launch {
+                    delay(1800L)
+                    val idx = catalog.indexOfFirst { it.identifier == track.identifier }
+                    val window = if (idx >= 0) {
+                        val start = (idx - 2).coerceAtLeast(0)
+                        val end = (idx + 7).coerceAtMost(catalog.size)
+                        catalog.subList(start, end)
+                    } else {
+                        listOf(resolved) + catalog.filterNot { it.identifier == track.identifier }.take(8)
+                    }
+                    val resolvedList = mutableListOf<OnlineTrack>()
+                    for (item in window) {
+                        if (item.identifier == track.identifier) {
+                            resolvedList.add(resolved)
+                        } else if (!item.streamUrl.isNullOrBlank()) {
+                            // Audius sudah membawa URL stream penuh tanpa perlu HTTP ekstra
+                            resolvedList.add(item)
+                        } else {
+                            val fetched = withTimeoutOrNull(4000L) {
+                                runCatching { onlineRepository.resolveSingle(item) }.getOrNull()
+                            }
+                            if (fetched?.isPlayable == true) {
+                                resolvedList.add(fetched)
+                            }
+                        }
+                    }
+
+                    if (resolvedList.size > 1) {
+                        playback.replaceSurroundingsInQueueKeepingCurrent(
+                            currentTrack = currentTrack,
+                            fullQueue = resolvedList.map { it.toTrack() }
+                        )
+                    }
+                }
+            }
         }
     }
 
-    fun playOnlineCollection(track: OnlineTrack, onResult: (Boolean) -> Unit) {
+    fun playOnlineCollection(track: OnlineTrack, onResult: (Int) -> Unit) {
         if (_resolvingOnlineId.value != null) return
         viewModelScope.launch {
             _resolvingOnlineId.value = track.identifier
-            val resolved = runCatching { onlineRepository.resolvePlayableFiles(track) }
-                .getOrNull()
-                .orEmpty()
-                .filter { it.isPlayable }
+            val resolved = runCatching {
+                onlineRepository.resolveQueueFromCatalog(
+                    target = track,
+                    catalog = _onlineTracks.value
+                )
+            }.getOrNull().orEmpty().filter { it.isPlayable }
             _resolvingOnlineId.value = null
             if (resolved.isEmpty()) {
-                onResult(false)
+                onResult(0)
                 return@launch
             }
             playback.playTracks(resolved.map { it.toTrack() }, 0)
-            onResult(true)
+            onResult(resolved.size)
         }
     }
 
@@ -934,6 +1087,69 @@ class KyoutifyViewModel(
         mixer.setVocalReductionAmount(next)
     }
     fun resetMixer() = mixer.resetAll()
+
+    fun checkForAppUpdates(manual: Boolean = false) {
+        if (_isCheckingUpdate.value) return
+        viewModelScope.launch {
+            _isCheckingUpdate.value = true
+            if (manual) {
+                _updateStatusMessage.value = "Memeriksa pembaruan…"
+            }
+            val customSource = runCatching { preferences.customUpdateSourceFlow.first() }.getOrDefault("")
+            val skippedTag = runCatching { preferences.skippedUpdateTagFlow.first() }.getOrDefault("")
+            val result = AppUpdateChecker.checkForUpdate(
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                currentVersionName = BuildConfig.VERSION_NAME,
+                configuredRepo = BuildConfig.UPDATE_REPO,
+                configuredManifestUrl = BuildConfig.UPDATE_MANIFEST_URL,
+                customSourceOverride = customSource
+            )
+            when (result) {
+                is UpdateCheckResult.Available -> {
+                    val isSkipped = !manual && skippedTag.isNotBlank() && skippedTag == result.info.tagName
+                    if (!isSkipped) {
+                        _availableUpdate.value = result.info
+                        if (manual) _isUpdateBannerDismissed.value = false
+                    }
+                    _updateStatusMessage.value = "Tersedia versi baru v${result.info.versionName}"
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    _availableUpdate.value = null
+                    _updateStatusMessage.value = if (manual) {
+                        "Kyoutify sudah versi terbaru (v${result.currentVersionName})"
+                    } else null
+                }
+                is UpdateCheckResult.Error -> {
+                    _updateStatusMessage.value = if (manual) result.message else null
+                }
+                UpdateCheckResult.NotConfigured -> {
+                    _updateStatusMessage.value = if (manual) {
+                        "Isi sumber rilis (owner/repo GitHub atau URL JSON) untuk memeriksa pembaruan."
+                    } else null
+                }
+            }
+            _isCheckingUpdate.value = false
+        }
+    }
+
+    fun dismissUpdateBannerForSession() {
+        _isUpdateBannerDismissed.value = true
+    }
+
+    fun skipUpdateVersion(tagName: String) {
+        viewModelScope.launch {
+            preferences.setSkippedUpdateTag(tagName)
+            _availableUpdate.value = null
+            _isUpdateBannerDismissed.value = true
+        }
+    }
+
+    fun saveCustomUpdateSource(source: String) {
+        viewModelScope.launch {
+            preferences.setCustomUpdateSource(source)
+            checkForAppUpdates(manual = true)
+        }
+    }
 
     companion object {
         private const val TAG = "KyoutifyVM"

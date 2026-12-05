@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -327,7 +328,8 @@ class MusicLibraryRepository(
                 MediaStore.Audio.Media.DURATION,
                 MediaStore.Audio.Media.DATE_ADDED,
                 MediaStore.Audio.Media.DATA,
-                MediaStore.Audio.Media.SIZE
+                MediaStore.Audio.Media.SIZE,
+                MediaStore.Audio.Media.COMPOSER
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 projectionList.add(MediaStore.Audio.Media.RELATIVE_PATH)
@@ -351,6 +353,7 @@ class MusicLibraryRepository(
                 val dateAddedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
                 val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
                 val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
+                val composerCol = cursor.getColumnIndex(MediaStore.Audio.Media.COMPOSER)
                 val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
                 } else -1
@@ -377,6 +380,9 @@ class MusicLibraryRepository(
                     val dateAdded = cursor.getLong(dateAddedCol)
                     val filePath = if (dataCol >= 0) cursor.getString(dataCol) else null
                     val fileSize = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
+                    val composer = if (composerCol >= 0) {
+                        cursor.getString(composerCol)?.trim()?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                    } else null
                     val relPath = if (relPathCol >= 0) cursor.getString(relPathCol) else null
 
                     val folderName = extractFolderName(relPath, filePath)
@@ -417,7 +423,8 @@ class MusicLibraryRepository(
                             folderName = folderName,
                             dateAdded = dateAdded,
                             isImported = false,
-                            fileSizeBytes = fileSize
+                            fileSizeBytes = fileSize,
+                            composer = composer
                         )
                     )
                 }
@@ -675,13 +682,29 @@ class MusicLibraryRepository(
         dao.reorderPlaylistTracks(playlistId, orderedTrackIds)
     }
 
+    fun observeLyricsForTrack(track: Track): Flow<LyricsData> =
+        dao.observeLyricsForTrack(track.id)
+            .map { saved ->
+                when {
+                    saved != null && saved.rawLrc.isNotBlank() -> LrcParser.parse(
+                        raw = saved.rawLrc,
+                        source = if (track.isOnline) LyricsSource.REMOTE_LRCLIB else LyricsSource.USER_SAVED,
+                        userOffsetMs = saved.syncOffsetMs
+                    )
+                    saved != null && saved.syncOffsetMs != 0L ->
+                        loadSidecarLrc(track, saved.syncOffsetMs) ?: LyricsData(source = LyricsSource.NONE)
+                    else -> loadSidecarLrc(track, 0L) ?: LyricsData(source = LyricsSource.NONE)
+                }
+            }
+            .flowOn(Dispatchers.IO)
+
     // Lyrics & Offset & Remote Fetcher
     suspend fun loadLyricsForTrack(track: Track): LyricsData = withContext(Dispatchers.IO) {
         dao.getLyricsSync(track.id)?.let { saved ->
             if (saved.rawLrc.isNotBlank()) {
                 return@withContext LrcParser.parse(
                     raw = saved.rawLrc,
-                    source = LyricsSource.USER_SAVED,
+                    source = if (track.isOnline) LyricsSource.REMOTE_LRCLIB else LyricsSource.USER_SAVED,
                     userOffsetMs = saved.syncOffsetMs
                 )
             } else if (saved.syncOffsetMs != 0L) {
@@ -769,7 +792,7 @@ class MusicLibraryRepository(
     ): AutoFetchOutcome = withContext(Dispatchers.IO) {
         val existingLyrics = loadLyricsForTrack(track)
         val needLyrics = forceLyrics || existingLyrics.lines.isEmpty()
-        val needCover = forceArtwork || track.artworkUri.isNullOrBlank()
+        val needCover = !track.isOnline && (forceArtwork || track.artworkUri.isNullOrBlank())
 
         val result = RemoteMetadataFetcher.fetchLyricsAndCover(
             context = context,
@@ -795,7 +818,7 @@ class MusicLibraryRepository(
         }
 
         var artSaved = false
-        if (!result.downloadedArtworkUri.isNullOrBlank()) {
+        if (!result.downloadedArtworkUri.isNullOrBlank() && !track.isOnline) {
             dao.saveMetadataOverride(
                 TrackMetadataOverrideEntity(
                     trackId = track.id,

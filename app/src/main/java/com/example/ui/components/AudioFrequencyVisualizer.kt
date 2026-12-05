@@ -7,8 +7,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -24,10 +25,8 @@ import kotlinx.coroutines.delay
 
 /**
  * Custom Compose Canvas component rendering a real-time audio frequency spectrum
- * driven by the DSP FFT output (`frequencyBands`). Includes:
- * - Soft cubic Bezier harmonic aura behind the bars
- * - 24 rounded frequency bars spanning low-bass to brilliance
- * - Smoothly decaying peak-hold caps above each frequency band
+ * driven by the DSP FFT output (`frequencyBands`). Reuses pre-allocated geometry buffers
+ * so frame rendering never causes GC/recomposition jitter.
  */
 @Composable
 fun AudioFrequencyVisualizer(
@@ -40,33 +39,21 @@ fun AudioFrequencyVisualizer(
     val tertiary = MaterialTheme.colorScheme.tertiary
 
     val bandCount = frequencyBands.size.coerceAtLeast(24)
-    val peakCaps = remember(bandCount) {
-        mutableStateListOf<Float>().apply { repeat(bandCount) { add(0.05f) } }
-    }
+    val peakCaps = remember(bandCount) { FloatArray(bandCount) { 0.05f } }
+    var decayTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(frequencyBands, isPlaying) {
-        for (i in 0 until bandCount) {
-            val target = if (isPlaying) frequencyBands.getOrElse(i) { 0.04f } else 0.04f
-            if (target >= peakCaps[i]) {
-                peakCaps[i] = target
-            } else {
-                peakCaps[i] = (peakCaps[i] - 0.035f).coerceAtLeast(target)
-            }
-        }
-    }
-
-    // Gentle decay ticker when paused or between frames
+    // Single lightweight decay ticker without restarting LaunchedEffect per FFT frame
     LaunchedEffect(isPlaying) {
         while (true) {
-            delay(50L)
+            delay(55L)
             var changed = false
             for (i in 0 until bandCount) {
-                val floorVal = if (isPlaying) frequencyBands.getOrElse(i) { 0.04f } else 0.04f
-                if (peakCaps[i] > floorVal + 0.005f) {
-                    peakCaps[i] = (peakCaps[i] - 0.025f).coerceAtLeast(floorVal)
+                if (peakCaps[i] > 0.055f) {
+                    peakCaps[i] = (peakCaps[i] - 0.025f).coerceAtLeast(0.05f)
                     changed = true
                 }
             }
+            if (changed) decayTick++
             if (!isPlaying && !changed) break
         }
     }
@@ -77,46 +64,56 @@ fun AudioFrequencyVisualizer(
         label = "visualizer_alpha"
     )
 
+    val curvePath = remember { Path() }
+    val fillPath = remember { Path() }
+    val pointXs = remember(bandCount) { FloatArray(bandCount) }
+    val pointYs = remember(bandCount) { FloatArray(bandCount) }
+
     Canvas(modifier = modifier) {
+        // Baca decayTick agar canvas ter-invalidate lembut saat puncak meluruh
+        @Suppress("UNUSED_VARIABLE")
+        val tick = decayTick
         val count = bandCount.coerceAtLeast(1)
         val gap = 3.5.dp.toPx()
         val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2.dp.toPx())
         val baseY = size.height - 2.dp.toPx()
         val usableHeight = (size.height - 6.dp.toPx()).coerceAtLeast(8.dp.toPx())
 
-        val curvePath = Path()
-        val fillPath = Path()
-        val points = ArrayList<Offset>(count)
+        curvePath.reset()
+        fillPath.reset()
 
         for (i in 0 until count) {
-            val level = if (isPlaying) {
+            val rawLevel = if (isPlaying) {
                 frequencyBands.getOrElse(i) { 0.04f }.coerceIn(0.04f, 1f)
             } else {
                 0.06f
             }
-            val barHeight = (level * usableHeight).coerceAtLeast(3.dp.toPx())
-            val xCenter = i * (barWidth + gap) + barWidth / 2f
-            val yTop = baseY - barHeight
-            points.add(Offset(xCenter, yTop))
+            if (rawLevel >= peakCaps[i]) {
+                peakCaps[i] = rawLevel
+            }
+            val barHeight = (rawLevel * usableHeight).coerceAtLeast(3.dp.toPx())
+            pointXs[i] = i * (barWidth + gap) + barWidth / 2f
+            pointYs[i] = baseY - barHeight
         }
 
-        if (points.size >= 2) {
-            curvePath.moveTo(points.first().x, points.first().y)
-            fillPath.moveTo(points.first().x, baseY)
-            fillPath.lineTo(points.first().x, points.first().y)
+        if (count >= 2) {
+            curvePath.moveTo(pointXs[0], pointYs[0])
+            fillPath.moveTo(pointXs[0], baseY)
+            fillPath.lineTo(pointXs[0], pointYs[0])
 
-            for (i in 0 until points.lastIndex) {
-                val p0 = points[i]
-                val p1 = points[i + 1]
-                val midX = (p0.x + p1.x) / 2f
-                val midY = (p0.y + p1.y) / 2f
-                curvePath.quadraticTo(p0.x, p0.y, midX, midY)
-                fillPath.quadraticTo(p0.x, p0.y, midX, midY)
+            for (i in 0 until count - 1) {
+                val x0 = pointXs[i]
+                val y0 = pointYs[i]
+                val midX = (x0 + pointXs[i + 1]) * 0.5f
+                val midY = (y0 + pointYs[i + 1]) * 0.5f
+                curvePath.quadraticTo(x0, y0, midX, midY)
+                fillPath.quadraticTo(x0, y0, midX, midY)
             }
-            val last = points.last()
-            curvePath.lineTo(last.x, last.y)
-            fillPath.lineTo(last.x, last.y)
-            fillPath.lineTo(last.x, baseY)
+            val lastX = pointXs[count - 1]
+            val lastY = pointYs[count - 1]
+            curvePath.lineTo(lastX, lastY)
+            fillPath.lineTo(lastX, lastY)
+            fillPath.lineTo(lastX, baseY)
             fillPath.close()
 
             drawPath(
@@ -167,8 +164,7 @@ fun AudioFrequencyVisualizer(
                 cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
             )
 
-            // Peak-hold cap floating subtly above the bar
-            val peakLevel = peakCaps.getOrElse(i) { level }.coerceIn(level, 1f)
+            val peakLevel = peakCaps[i].coerceIn(level, 1f)
             val peakY = (baseY - peakLevel * usableHeight - 2.5.dp.toPx()).coerceAtLeast(0f)
             drawRoundRect(
                 color = barColor.copy(alpha = 0.6f * idleAlpha),

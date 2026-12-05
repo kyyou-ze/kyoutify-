@@ -75,7 +75,7 @@ class GoogleSignInManager(private val appContext: Context) {
     }
 
     val setupMessage: String
-        get() = "Konfigurasi Firebase (`google-services.json` & `default_web_client_id`) belum tersedia."
+        get() = "Login Google gagal karena konfigurasi Firebase (google-services.json) belum terpasang pada aplikasi."
 
     /**
      * Alur login Google interaktif berbasis tombol menggunakan `GetSignInWithGoogleOption`.
@@ -130,24 +130,38 @@ class GoogleSignInManager(private val appContext: Context) {
             val firebaseCredential = GoogleAuthProvider.getCredential(googleCredential.idToken, null)
             val authResult = firebaseAuth.signInWithCredential(firebaseCredential).awaitTask()
             val signedIn = authResult.user?.toAccount()
-                ?: return Result.failure(IllegalStateException("Gagal membaca profil Google"))
+                ?: return Result.failure(IllegalStateException("Gagal membaca profil Google dari Firebase"))
             _account.value = signedIn
             Result.success(signedIn)
         } catch (e: CancellationException) {
             throw e
         } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "User cancelled Google sign-in", e)
-            Result.failure(IllegalArgumentException("Masuk Google dibatalkan"))
+            Log.w(TAG, "User cancelled or SHA-1/OAuth rejected Google sign-in", e)
+            Result.failure(
+                IllegalArgumentException(
+                    "Login Google dibatalkan atau sertifikat SHA-1 aplikasi belum cocok di Firebase."
+                )
+            )
         } catch (e: NoCredentialException) {
             Log.w(TAG, "No Google credentials found on device", e)
-            Result.failure(IllegalStateException("Tidak ada akun Google aktif di perangkat ini"))
+            Result.failure(IllegalStateException("Tidak ada akun Google aktif di perangkat ini."))
         } catch (e: GetCredentialException) {
             Log.e(TAG, "Credential Manager sign-in error", e)
             val detail = e.errorMessage?.toString()?.takeIf { it.isNotBlank() } ?: e.message
-            Result.failure(IllegalArgumentException(detail ?: "Gagal memproses kredensial Google"))
+            Result.failure(
+                IllegalArgumentException(
+                    detail?.let { "Gagal autentikasi Google: $it" }
+                        ?: "Gagal memproses kredensial Google."
+                )
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Firebase Google auth error", e)
-            Result.failure(e)
+            Result.failure(
+                IllegalStateException(
+                    e.localizedMessage?.let { "Autentikasi Firebase gagal: $it" }
+                        ?: "Gagal menghubungkan akun Google ke Firebase."
+                )
+            )
         }
     }
 

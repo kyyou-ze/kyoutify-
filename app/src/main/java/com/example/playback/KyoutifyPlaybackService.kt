@@ -85,7 +85,34 @@ class KyoutifyPlaybackService : MediaSessionService() {
             .setUsage(C.USAGE_MEDIA)
             .build()
 
+        val httpDataSourceFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setUserAgent("Kyoutify-Android/1.0")
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+        val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+            .setConstantBitrateSeekingAlwaysEnabled(true)
+        val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(this, extractorsFactory)
+            .setDataSourceFactory(
+                androidx.media3.datasource.DefaultDataSource.Factory(this, httpDataSourceFactory)
+            )
+            .setLoadErrorHandlingPolicy(
+                androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(6)
+            )
+        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 20_000,
+                /* maxBufferMs = */ 60_000,
+                /* bufferForPlaybackMs = */ 2_500,
+                /* bufferForPlaybackAfterRebufferMs = */ 5_000
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
         player = ExoPlayer.Builder(this, renderersFactory)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus= */ true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -96,7 +123,13 @@ class KyoutifyPlaybackService : MediaSessionService() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 syncWidget()
                 refreshMediaButtonPreferences()
-                if (isPlaying) startCrossfadeWatcher() else crossfadeWatcherJob?.cancel()
+                val mixerSnap = mixerController.state.value
+                val crossfadeActive = !mixerSnap.gaplessEnabled && mixerSnap.crossfadeSeconds >= 1
+                if (isPlaying && crossfadeActive) {
+                    startCrossfadeWatcher()
+                } else {
+                    crossfadeWatcherJob?.cancel()
+                }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -149,6 +182,17 @@ class KyoutifyPlaybackService : MediaSessionService() {
             repository.favoriteTrackIds.collectLatest { favIds ->
                 currentFavoriteIds = favIds
                 refreshMediaButtonPreferences()
+            }
+        }
+
+        serviceScope.launch {
+            mixerController.state.collectLatest { mixerSnap ->
+                val crossfadeActive = !mixerSnap.gaplessEnabled && mixerSnap.crossfadeSeconds >= 1
+                if (crossfadeActive && player.isPlaying) {
+                    startCrossfadeWatcher()
+                } else {
+                    crossfadeWatcherJob?.cancel()
+                }
             }
         }
     }
@@ -326,19 +370,29 @@ class KyoutifyPlaybackService : MediaSessionService() {
         if (outgoingItem == null) return
         isCrossfading = true
 
-        val outgoingPlayer = ExoPlayer.Builder(this).build().apply {
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .setUsage(C.USAGE_MEDIA)
-                    .build(),
-                /* handleAudioFocus= */ false
+        val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setUserAgent("Kyoutify-Android/1.0")
+        val sourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(this)
+            .setDataSourceFactory(
+                androidx.media3.datasource.DefaultDataSource.Factory(this, httpFactory)
             )
-            setMediaItem(outgoingItem, outgoingPositionMs)
-            volume = 1f
-            prepare()
-            play()
-        }
+
+        val outgoingPlayer = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(sourceFactory)
+            .build().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                        .setUsage(C.USAGE_MEDIA)
+                        .build(),
+                    /* handleAudioFocus= */ false
+                )
+                setMediaItem(outgoingItem, outgoingPositionMs)
+                volume = 1f
+                prepare()
+                play()
+            }
 
         player.volume = 0f
         player.seekToNextMediaItem()

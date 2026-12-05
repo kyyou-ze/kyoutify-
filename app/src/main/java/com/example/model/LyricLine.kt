@@ -87,6 +87,8 @@ object LrcParser {
             return LyricsData(source = LyricsSource.NONE, userOffsetMs = userOffsetMs)
         }
 
+        val songScriptHint = LyricsRomanizer.detectSongScript(trimmed)
+
         var idTag: String? = null
         var titleTag: String? = null
         var artistTag: String? = null
@@ -123,11 +125,15 @@ object LrcParser {
                     }
                 } else {
                     val parts = cleanLine.split("||", limit = 2)
+                    val primaryText = parts[0].trim()
+                    val explicitSecondary = parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+                    val autoSecondary = explicitSecondary
+                        ?: LyricsRomanizer.romanize(primaryText, songScriptHint)
                     plainLines.add(
                         LyricLine(
                             timestampMs = 0L,
-                            text = parts[0].trim(),
-                            secondaryText = parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+                            text = primaryText,
+                            secondaryText = autoSecondary
                         )
                     )
                 }
@@ -196,10 +202,13 @@ object LrcParser {
                             isInstrumental = true
                         )
                     } else {
+                        val finalSecondary = secondaryText
+                            ?: LyricsRomanizer.romanize(cleanText, songScriptHint)
+                        if (finalSecondary != null) anyDualLang = true
                         LyricLine(
                             timestampMs = lineTs,
                             text = cleanText,
-                            secondaryText = secondaryText,
+                            secondaryText = finalSecondary,
                             segments = emptyList(),
                             isInstrumental = false
                         )
@@ -223,10 +232,13 @@ object LrcParser {
                             isInstrumental = true
                         )
                     } else {
+                        val finalSecondary = secondaryText
+                            ?: LyricsRomanizer.romanize(joinedText, songScriptHint)
+                        if (finalSecondary != null) anyDualLang = true
                         LyricLine(
                             timestampMs = lineTs,
                             text = joinedText,
-                            secondaryText = secondaryText,
+                            secondaryText = finalSecondary,
                             segments = segments,
                             isInstrumental = false
                         )

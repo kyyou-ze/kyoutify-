@@ -86,6 +86,12 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
     @Volatile
     private var coeffsDirty: Boolean = true
 
+    @Volatile
+    private var hasNonZeroEqBand: Boolean = false
+
+    @Volatile
+    private var cachedPreampGainNoFade: Double = 1.0
+
     private var eqFiltersL: Array<BiquadFilter> = emptyArray()
     private var eqFiltersR: Array<BiquadFilter> = emptyArray()
     private val bassShelfL = BiquadFilter()
@@ -98,7 +104,7 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
     // 8D Spatial Orbit LFO state (~0.18 Hz)
     private var spatialOrbitPhase = 0.0
 
-    // Lightweight stereo feedback delay network for Reverb
+    // Lightweight stereo feedback delay network for Reverb (scalar outputs: nol alokasi Pair per sampel)
     private var reverbConfiguredSampleRate = 0
     private var reverbDelaysL: Array<DoubleArray> = emptyArray()
     private var reverbDelaysR: Array<DoubleArray> = emptyArray()
@@ -106,16 +112,19 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
     private var reverbPosR = IntArray(4)
     private val reverbDampL = DoubleArray(4)
     private val reverbDampR = DoubleArray(4)
+    private var reverbOutL = 0.0
+    private var reverbOutR = 0.0
 
     // Vinyl warmth gentle PRNG crackle state
     private var vinylRng = 0x5EED1234
     private var crackleEnv = 0.0
 
-    // Auto-level RMS tracker (targets ~0.18 RMS)
+    // Auto-level RMS tracker (hanya aktif jika autoLevelEnabled = true, bukan memompa volume default!)
     private var rmsEnvelope = 0.18
     private var currentAgcGain = 1.0
 
     // Real-time 512-point FFT frequency spectrum analyzer (24 log-spaced bands)
+    // Semua tabel trig & batas bin diprakomputasi agar thread audio bebas `sin`/`cos`/`pow`!
     private val fftSize = 512
     private val bandCount = 24
     private val fftRing = DoubleArray(fftSize)
@@ -126,6 +135,30 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
     private val hannWindow = DoubleArray(fftSize) { i ->
         0.5 * (1.0 - cos(2.0 * PI * i / (fftSize - 1)))
     }
+    private val bitReversedIndices = IntArray(fftSize).apply {
+        for (i in 0 until fftSize) {
+            var x = i
+            var rev = 0
+            for (b in 0 until 9) {
+                rev = (rev shl 1) or (x and 1)
+                x = x ushr 1
+            }
+            this[i] = rev
+        }
+    }
+    private val stageTwiddleCos = Array(9) { stage ->
+        val halfLen = 1 shl stage
+        val angleStep = -PI / halfLen
+        DoubleArray(halfLen) { k -> cos(angleStep * k) }
+    }
+    private val stageTwiddleSin = Array(9) { stage ->
+        val halfLen = 1 shl stage
+        val angleStep = -PI / halfLen
+        DoubleArray(halfLen) { k -> sin(angleStep * k) }
+    }
+    private var cachedBinSampleRate = 0
+    private val bandBinLow = IntArray(bandCount)
+    private val bandBinHigh = IntArray(bandCount)
     private val smoothedBars = FloatArray(bandCount)
 
     private val _visualizerBars = MutableStateFlow(List(bandCount) { 0f })
@@ -151,6 +184,7 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
         this.eqEnabled = eqEnabled
         this.bandCenterFreqsHz = bandCenterFreqsHz
         this.bandLevelsMb = bandLevelsMb
+        this.hasNonZeroEqBand = bandLevelsMb.any { it != 0 }
         this.balance = stereoBalance.coerceIn(-1f, 1f)
         this.isMono = isMono
         this.preampDb = preampDb.coerceIn(-12f, 12f)
@@ -163,11 +197,22 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
         this.reverbAmount = reverbAmount.coerceIn(0f, 1f)
         this.spatial8dAmount = spatial8dAmount.coerceIn(0f, 1f)
         this.vinylWarmthAmount = vinylWarmthAmount.coerceIn(0f, 1f)
+        refreshCachedPreampGain()
         this.coeffsDirty = true
     }
 
     fun setActiveTrackReplayGainDb(gainDb: Float?) {
         this.activeTrackReplayGainDb = gainDb?.coerceIn(-18f, 12f)
+        refreshCachedPreampGain()
+    }
+
+    private fun refreshCachedPreampGain() {
+        val replayGainStageDb = if (replayGainEnabled) {
+            (activeTrackReplayGainDb ?: 0f) + replayGainPreampDb
+        } else {
+            0f
+        }
+        cachedPreampGainNoFade = 10.0.pow((preampDb + replayGainStageDb) / 20.0)
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -179,9 +224,30 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
         if (!supportedEncoding || !supportedChannels) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
-        ensureReverbBuffers(inputAudioFormat.sampleRate.takeIf { it > 0 } ?: 44100)
+        val sr = inputAudioFormat.sampleRate.takeIf { it > 0 } ?: 44100
+        ensureReverbBuffers(sr)
+        ensureFftBandBins(sr)
         coeffsDirty = true
         return inputAudioFormat
+    }
+
+    private fun ensureFftBandBins(sampleRate: Int) {
+        val sr = sampleRate.coerceIn(8000, 192000)
+        if (cachedBinSampleRate == sr) return
+        cachedBinSampleRate = sr
+        val srDouble = sr.toDouble()
+        val minFreq = 55.0
+        val maxFreq = 14000.0.coerceAtMost(srDouble * 0.45)
+        val halfFft = fftSize / 2
+        val binHz = srDouble / fftSize
+        for (b in 0 until bandCount) {
+            val fLow = minFreq * (maxFreq / minFreq).pow(b.toDouble() / bandCount)
+            val fHigh = minFreq * (maxFreq / minFreq).pow((b + 1).toDouble() / bandCount)
+            val low = (fLow / binHz).toInt().coerceIn(1, halfFft - 1)
+            val high = (fHigh / binHz).toInt().coerceIn(low, halfFft - 1)
+            bandBinLow[b] = low
+            bandBinHigh[b] = high
+        }
     }
 
     private fun ensureReverbBuffers(sampleRate: Int) {
@@ -267,7 +333,6 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
 
         val wd = windDownAmount.coerceIn(0f, 1f).toDouble()
         if (wd > 0.02) {
-            // Smooth logarithmic sweep from 16000 Hz down to warm 1600 Hz
             val cutoffHz = (16000.0 * (1600.0 / 16000.0).pow(wd)).coerceIn(800.0, sampleRate * 0.45)
             windDownLpL.configureLowPass(sampleRate, cutoffHz, q = 0.707)
             windDownLpR.configureLowPass(sampleRate, cutoffHz, q = 0.707)
@@ -295,21 +360,18 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
 
         val channels = inputAudioFormat.channelCount
         val sampleRate = inputAudioFormat.sampleRate.takeIf { it > 0 } ?: 44100
+        ensureFftBandBins(sampleRate)
         val isFloatPcm = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
 
         val currentBalance = balance
         val monoMode = isMono
-        val replayGainStageDb = if (replayGainEnabled) {
-            (activeTrackReplayGainDb ?: 0f) + replayGainPreampDb
-        } else {
-            0f
-        }
-        val preampGain = 10.0.pow((preampDb + replayGainStageDb) / 20.0) *
-            masterFadeGain.coerceIn(0f, 1f).toDouble()
+        val preampGain = cachedPreampGainNoFade * masterFadeGain.coerceIn(0f, 1f).toDouble()
         val widthBoost = (virtualizerStrength / 1000.0) * 0.95
-        val agcOn = autoLevelEnabled || (replayGainEnabled && activeTrackReplayGainDb == null)
+        // Kritis: hanya aktifkan AGC dinamis ketika pengguna menyalakan Auto-Level secara eksplisit!
+        // Mencegah volume naik-turun sendiri pada lagu online maupun lokal.
+        val agcOn = autoLevelEnabled
 
-        val applyEq = eqEnabled && bandLevelsMb.any { it != 0 }
+        val applyEq = eqEnabled && hasNonZeroEqBand
         val applyBass = bassBoostStrength > 0
         val applyWindDown = windDownAmount > 0.02f
         val revAmt = reverbAmount.coerceIn(0f, 1f).toDouble()
@@ -331,6 +393,53 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
 
         val outBuffer = replaceOutputBuffer(remaining)
         var framesProcessed = 0
+
+        val isNeutralPassThrough = !applyEq && !applyBass && !applyWindDown && !applyVinyl &&
+            !applyMidSide && !applySpatial8d && !applyReverb && !monoMode && !agcOn &&
+            abs(currentBalance) < 0.01f && abs(preampGain - 1.0) < 0.005
+
+        if (isNeutralPassThrough) {
+            if (isFloatPcm) {
+                if (channels == 2) {
+                    while (inputBuffer.remaining() >= 8) {
+                        val l = inputBuffer.float
+                        val r = inputBuffer.float
+                        outBuffer.putFloat(l)
+                        outBuffer.putFloat(r)
+                        pushSampleToFft(((l + r) * 0.5).toDouble())
+                        framesProcessed++
+                    }
+                } else {
+                    while (inputBuffer.remaining() >= 4) {
+                        val s = inputBuffer.float
+                        outBuffer.putFloat(s)
+                        pushSampleToFft(s.toDouble())
+                        framesProcessed++
+                    }
+                }
+            } else {
+                if (channels == 2) {
+                    while (inputBuffer.remaining() >= 4) {
+                        val l = inputBuffer.short
+                        val r = inputBuffer.short
+                        outBuffer.putShort(l)
+                        outBuffer.putShort(r)
+                        pushSampleToFft((l + r) * (0.5 / 32768.0))
+                        framesProcessed++
+                    }
+                } else {
+                    while (inputBuffer.remaining() >= 2) {
+                        val s = inputBuffer.short
+                        outBuffer.putShort(s)
+                        pushSampleToFft(s / 32768.0)
+                        framesProcessed++
+                    }
+                }
+            }
+            outBuffer.flip()
+            maybePublishFft(sampleRate, framesProcessed)
+            return
+        }
 
         if (isFloatPcm) {
             if (channels == 2) {
@@ -374,9 +483,9 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
                         r *= (1.0 - spatialAmt) + spatialAmt * orbitR
                     }
                     if (applyReverb) {
-                        val (rl, rr) = processStereoReverb(l, r, revAmt)
-                        l = rl
-                        r = rr
+                        processStereoReverb(l, r, revAmt)
+                        l = reverbOutL
+                        r = reverbOutR
                     }
                     if (monoMode) {
                         val m = (l + r) * 0.5
@@ -409,8 +518,8 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
                         s = applyVinylWarmthSample(vinylLpL.process(s), vinylAmt, nextVinylCrackle(vinylAmt))
                     }
                     if (applyReverb) {
-                        val (rl, rr) = processStereoReverb(s, s, revAmt)
-                        s = (rl + rr) * 0.5
+                        processStereoReverb(s, s, revAmt)
+                        s = (reverbOutL + reverbOutR) * 0.5
                     }
                     val agc = if (agcOn) computeAgcGain(s * s) else 1.0
                     val outS = softLimitNormalized(s * preampGain * agc)
@@ -462,9 +571,9 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
                         r *= (1.0 - spatialAmt) + spatialAmt * orbitR
                     }
                     if (applyReverb) {
-                        val (rl, rr) = processStereoReverb(l, r, revAmt)
-                        l = rl
-                        r = rr
+                        processStereoReverb(l, r, revAmt)
+                        l = reverbOutL
+                        r = reverbOutR
                     }
                     if (monoMode) {
                         val m = (l + r) * 0.5
@@ -504,8 +613,8 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
                         s = applyVinylWarmthSample(vinylLpL.process(s), vinylAmt, nextVinylCrackle(vinylAmt))
                     }
                     if (applyReverb) {
-                        val (rl, rr) = processStereoReverb(s, s, revAmt)
-                        s = (rl + rr) * 0.5
+                        processStereoReverb(s, s, revAmt)
+                        s = (reverbOutL + reverbOutR) * 0.5
                     }
                     val agc = if (agcOn) computeAgcGain(s * s) else 1.0
                     val outS = softLimitNormalized(s * preampGain * agc)
@@ -521,16 +630,24 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
         }
 
         outBuffer.flip()
+        maybePublishFft(sampleRate, framesProcessed)
+    }
+
+    private fun maybePublishFft(sampleRate: Int, framesProcessed: Int) {
         framesSinceFftPublish += framesProcessed
-        val publishThreshold = (sampleRate / 30).coerceAtLeast(fftSize)
+        val publishThreshold = (sampleRate / 22).coerceAtLeast(fftSize)
         if (framesSinceFftPublish >= publishThreshold) {
             framesSinceFftPublish = 0
-            computeAndPublishFrequencySpectrum(sampleRate.toDouble())
+            computeAndPublishFrequencySpectrum()
         }
     }
 
-    private fun processStereoReverb(inL: Double, inR: Double, amount: Double): Pair<Double, Double> {
-        if (reverbDelaysL.size < 4 || reverbDelaysR.size < 4) return inL to inR
+    private fun processStereoReverb(inL: Double, inR: Double, amount: Double) {
+        if (reverbDelaysL.size < 4 || reverbDelaysR.size < 4) {
+            reverbOutL = inL
+            reverbOutR = inR
+            return
+        }
         val feedback = (0.28 + 0.34 * amount).coerceAtMost(0.64)
         val damp = 0.42
         var wetL = 0.0
@@ -562,7 +679,8 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
         val diffusedR = wetR * 0.78 + wetL * 0.22
         val dryGain = 1.0 - 0.16 * amount
         val wetGain = 0.56 * amount
-        return (inL * dryGain + diffusedL * wetGain) to (inR * dryGain + diffusedR * wetGain)
+        reverbOutL = inL * dryGain + diffusedL * wetGain
+        reverbOutR = inR * dryGain + diffusedR * wetGain
     }
 
     private fun nextVinylCrackle(vinylAmount: Double): Double {
@@ -592,37 +710,23 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
         fftRingWritePos = (fftRingWritePos + 1) and (fftSize - 1)
     }
 
-    private fun computeAndPublishFrequencySpectrum(sampleRate: Double) {
+    private fun computeAndPublishFrequencySpectrum() {
         for (i in 0 until fftSize) {
-            val idx = (fftRingWritePos + i) and (fftSize - 1)
-            fftReal[i] = fftRing[idx] * hannWindow[i]
+            val srcIdx = (fftRingWritePos + bitReversedIndices[i]) and (fftSize - 1)
+            fftReal[i] = fftRing[srcIdx] * hannWindow[bitReversedIndices[i]]
             fftImag[i] = 0.0
         }
 
-        var j = 0
-        for (i in 1 until fftSize) {
-            var bit = fftSize shr 1
-            while ((j and bit) != 0) {
-                j = j xor bit
-                bit = bit shr 1
-            }
-            j = j xor bit
-            if (i < j) {
-                val tr = fftReal[i]
-                fftReal[i] = fftReal[j]
-                fftReal[j] = tr
-            }
-        }
-
-        var len = 2
-        while (len <= fftSize) {
-            val halfLen = len shr 1
-            val angleStep = -2.0 * PI / len
-            for (start in 0 until fftSize step len) {
+        for (stage in 0 until 9) {
+            val halfLen = 1 shl stage
+            val len = halfLen shl 1
+            val cosTable = stageTwiddleCos[stage]
+            val sinTable = stageTwiddleSin[stage]
+            var start = 0
+            while (start < fftSize) {
                 for (k in 0 until halfLen) {
-                    val angle = angleStep * k
-                    val wr = cos(angle)
-                    val wi = sin(angle)
+                    val wr = cosTable[k]
+                    val wi = sinTable[k]
                     val evenIdx = start + k
                     val oddIdx = evenIdx + halfLen
                     val tReal = wr * fftReal[oddIdx] - wi * fftImag[oddIdx]
@@ -632,21 +736,14 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
                     fftReal[evenIdx] += tReal
                     fftImag[evenIdx] += tImag
                 }
+                start += len
             }
-            len = len shl 1
         }
 
-        val minFreq = 55.0
-        val maxFreq = 14000.0.coerceAtMost(sampleRate * 0.45)
-        val halfFft = fftSize / 2
-        val binHz = sampleRate / fftSize
-
+        var changed = false
         for (b in 0 until bandCount) {
-            val fLow = minFreq * (maxFreq / minFreq).pow(b.toDouble() / bandCount)
-            val fHigh = minFreq * (maxFreq / minFreq).pow((b + 1).toDouble() / bandCount)
-            val binLow = (fLow / binHz).toInt().coerceIn(1, halfFft - 1)
-            val binHigh = (fHigh / binHz).toInt().coerceIn(binLow, halfFft - 1)
-
+            val binLow = bandBinLow[b]
+            val binHigh = bandBinHigh[b]
             var peakMag = 0.0
             for (bin in binLow..binHigh) {
                 val mag = hypot(fftReal[bin], fftImag[bin]) / (fftSize * 0.25)
@@ -656,18 +753,22 @@ class KyoutifyDspAudioProcessor : BaseAudioProcessor() {
             val normalized = (log10(1.0 + peakMag * 16.0) / 1.25).toFloat().coerceIn(0.03f, 1.0f)
             val prev = smoothedBars[b]
             val coeff = if (normalized > prev) 0.72f else 0.30f
-            smoothedBars[b] = prev * (1f - coeff) + normalized * coeff
+            val nextVal = prev * (1f - coeff) + normalized * coeff
+            if (abs(nextVal - prev) > 0.008f) changed = true
+            smoothedBars[b] = nextVal
         }
 
-        _visualizerBars.value = smoothedBars.toList()
+        if (changed) {
+            _visualizerBars.value = smoothedBars.toList()
+        }
     }
 
     private fun computeAgcGain(energy: Double): Double {
-        rmsEnvelope = rmsEnvelope * 0.9994 + energy * 0.0006
+        rmsEnvelope = rmsEnvelope * 0.99985 + energy * 0.00015
         val rms = sqrt(rmsEnvelope.coerceAtLeast(1e-6))
         val targetRms = 0.18
-        val desiredGain = (targetRms / rms).coerceIn(0.6, 2.2)
-        currentAgcGain = currentAgcGain * 0.9992 + desiredGain * 0.0008
+        val desiredGain = (targetRms / rms).coerceIn(0.80, 1.38)
+        currentAgcGain = currentAgcGain * 0.9997 + desiredGain * 0.0003
         return currentAgcGain
     }
 

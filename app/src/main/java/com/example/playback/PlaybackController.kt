@@ -93,10 +93,16 @@ class PlaybackController(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            saveBookmarkSnapshotIfNeeded()
-            _uiState.value = _uiState.value.copy(abLoopStartMs = null, abLoopEndMs = null)
+            val isSameTrackPlaylistEdit = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+                mediaItem?.mediaId?.toLongOrNull() == lastRecordedTrackId
+            if (!isSameTrackPlaylistEdit) {
+                saveBookmarkSnapshotIfNeeded()
+                _uiState.value = _uiState.value.copy(abLoopStartMs = null, abLoopEndMs = null)
+            }
             syncStateFromPlayer()
-            onCurrentTrackChanged()
+            if (!isSameTrackPlaylistEdit) {
+                onCurrentTrackChanged()
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -229,6 +235,46 @@ class PlaybackController(
         }
         activeQueue = updatedQueue
         controller.addMediaItem(insertIndex, track.toMediaItem())
+        syncStateFromPlayer()
+    }
+
+    /**
+     * Memperkaya antrean di sekitar lagu yang sedang diputar tanpa memutus/mengulang audio aktif,
+     * sehingga tombol Next/Previous langsung bekerja untuk hasil pencarian online.
+     */
+    fun replaceSurroundingsInQueueKeepingCurrent(currentTrack: Track, fullQueue: List<Track>) {
+        val controller = mediaController ?: return
+        val curIdx = controller.currentMediaItemIndex
+        val playingItem = activeQueue.getOrNull(curIdx) ?: return
+        if (playingItem.id != currentTrack.id) return
+        if (controller.currentMediaItem?.mediaId != currentTrack.id.toString()) return
+
+        val targetIdx = fullQueue.indexOfFirst { it.id == currentTrack.id }
+        if (targetIdx < 0) return
+
+        val before = fullQueue.subList(0, targetIdx)
+            .filter { it.contentUri.isNotBlank() && it.id != currentTrack.id }
+        val after = fullQueue.subList(targetIdx + 1, fullQueue.size)
+            .filter { it.contentUri.isNotBlank() && it.id != currentTrack.id }
+        if (before.isEmpty() && after.isEmpty()) return
+
+        // Perbarui activeQueue sejalan dengan setiap mutasi timeline MediaController
+        // agar onMediaItemTransition tidak pernah membaca indeks yang meleset.
+        for (idx in controller.mediaItemCount - 1 downTo 0) {
+            if (idx != curIdx) {
+                controller.removeMediaItem(idx)
+            }
+        }
+        activeQueue = listOf(playingItem)
+
+        if (after.isNotEmpty()) {
+            activeQueue = listOf(playingItem) + after
+            controller.addMediaItems(1, after.map { it.toMediaItem() })
+        }
+        if (before.isNotEmpty()) {
+            activeQueue = before + activeQueue
+            controller.addMediaItems(0, before.map { it.toMediaItem() })
+        }
         syncStateFromPlayer()
     }
 
@@ -580,7 +626,8 @@ class PlaybackController(
                 albumId = -1L,
                 durationMs = controller.duration.coerceAtLeast(0L),
                 contentUri = item.localConfiguration?.uri?.toString().orEmpty(),
-                artworkUri = item.mediaMetadata.artworkUri?.toString()
+                artworkUri = item.mediaMetadata.artworkUri?.toString(),
+                isOnline = item.mediaMetadata.extras?.getBoolean(KyoutifyPlaybackService.EXTRA_IS_ONLINE, false) == true
             )
         }
         val duration = controller.duration.takeIf { it > 0L } ?: track?.durationMs ?: 0L
@@ -613,15 +660,15 @@ class PlaybackController(
                     ) {
                         controller.seekTo(abStart)
                         _uiState.value = stateSnap.copy(positionMs = abStart, durationMs = dur)
-                    } else {
+                    } else if (stateSnap.positionMs != pos || stateSnap.durationMs != dur) {
                         _uiState.value = stateSnap.copy(
                             positionMs = pos,
                             durationMs = dur
                         )
                     }
                     if (controller.isPlaying) {
-                        statsAccMs += 120L
-                        bookmarkAccMs += 120L
+                        statsAccMs += 200L
+                        bookmarkAccMs += 200L
                         val currentTrack = _uiState.value.currentTrack
                         if (statsAccMs >= 5000L) {
                             val delta = statsAccMs
@@ -640,7 +687,7 @@ class PlaybackController(
                         }
                     }
                 }
-                delay(120L)
+                delay(200L)
             }
         }
     }

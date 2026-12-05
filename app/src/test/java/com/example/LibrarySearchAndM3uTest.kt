@@ -82,4 +82,17 @@ class LibrarySearchAndM3uTest {
         val matched = LibrarySearchAndM3u.matchM3uEntriesToTracks(entries, tracks)
         assertEquals(listOf(10L, 11L), matched.map { it.id })
     }
+
+    @Test
+    fun searchMatchesPublisherAndComposerFieldsAndPrefixes() {
+        val track = sampleTrack(20L, "Kasih Putih", "Glenn Fredly").copy(
+            publisher = "Sony Music Indonesia",
+            composer = "Yovie Widianto"
+        )
+        assertTrue(LibrarySearchAndM3u.scoreTrackMatch("Yovie Widianto", track) >= 0)
+        assertTrue(LibrarySearchAndM3u.scoreTrackMatch("Sony Music Indonesia", track) >= 0)
+        assertTrue(LibrarySearchAndM3u.scoreTrackMatch("penerbit: Sony Music", track) >= 0)
+        assertTrue(LibrarySearchAndM3u.scoreTrackMatch("pembuat: Yovie", track) >= 0)
+        assertEquals(-1, LibrarySearchAndM3u.scoreTrackMatch("penerbit: UnknownLabel", track))
+    }
 }

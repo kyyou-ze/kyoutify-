@@ -73,6 +73,9 @@ interface KyoutifyDao {
     @Query("SELECT * FROM track_lyrics WHERE trackId = :trackId LIMIT 1")
     suspend fun getLyricsSync(trackId: Long): TrackLyricsEntity?
 
+    @Query("SELECT * FROM track_lyrics WHERE trackId = :trackId LIMIT 1")
+    fun observeLyricsForTrack(trackId: Long): Flow<TrackLyricsEntity?>
+
     @Query("SELECT trackId FROM track_lyrics WHERE rawLrc != ''")
     fun observeTrackIdsWithLyrics(): Flow<List<Long>>
 

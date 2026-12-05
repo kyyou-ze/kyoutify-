@@ -477,6 +477,36 @@ object KyoutifyIcons {
         }
     }
 
+    val SystemUpdate: ImageVector by lazy {
+        simpleIcon("SystemUpdate") {
+            moveTo(17f, 1.01f)
+            lineTo(7f, 1f)
+            curveTo(5.9f, 1f, 5f, 1.9f, 5f, 3f)
+            verticalLineToRelative(18f)
+            curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
+            horizontalLineToRelative(10f)
+            curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2f)
+            verticalLineTo(3f)
+            curveToRelative(0f, -1.1f, -0.9f, -1.99f, -2f, -1.99f)
+            close()
+            moveTo(17f, 19f)
+            horizontalLineTo(7f)
+            verticalLineTo(5f)
+            horizontalLineToRelative(10f)
+            verticalLineToRelative(14f)
+            close()
+            moveTo(16f, 13f)
+            horizontalLineToRelative(-3f)
+            verticalLineTo(8f)
+            horizontalLineToRelative(-2f)
+            verticalLineToRelative(5f)
+            horizontalLineTo(8f)
+            lineToRelative(4f, 4f)
+            lineToRelative(4f, -4f)
+            close()
+        }
+    }
+
     private fun simpleIcon(
         name: String,
         block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit
