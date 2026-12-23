@@ -154,6 +154,7 @@ fun KyoutifyApp(
     val listeningStats by viewModel.listeningStats.collectAsStateWithLifecycle()
     val monthlyRecap by viewModel.monthlyRecap.collectAsStateWithLifecycle()
     val daylistMix by viewModel.daylistMix.collectAsStateWithLifecycle()
+    val onThisDayTracks by viewModel.onThisDayTracks.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val mixerState by viewModel.mixerState.collectAsStateWithLifecycle()
     val currentLyrics by viewModel.currentLyrics.collectAsStateWithLifecycle()
@@ -758,6 +759,7 @@ fun KyoutifyApp(
                                 totalListeningPlays = listeningStats.totalPlays,
                                 activeEqPreset = mixerState.selectedPreset,
                                 daylistMix = daylistMix,
+                                onThisDayTracks = onThisDayTracks,
                                 activeAudioLabPreset = mixerState.audioLabPreset,
                                 onSelectAudioLabPreset = { preset ->
                                     viewModel.selectAudioLabPreset(preset)

@@ -296,6 +296,33 @@ class KyoutifyViewModel(
         }
     }
 
+    /** "Kenangan Hari Ini": lagu yang pernah diputar pada tanggal yang sama di tahun/bulan lain. */
+    val onThisDayTracks: StateFlow<List<Track>> = rawAllTracks.map { tracks ->
+        val now = java.util.Calendar.getInstance()
+        val todayDay = now.get(java.util.Calendar.DAY_OF_MONTH)
+        val todayMonth = now.get(java.util.Calendar.MONTH)
+        val todayYear = now.get(java.util.Calendar.YEAR)
+        val nowMs = System.currentTimeMillis()
+        tracks.filter { it.playCount > 0 && it.lastPlayedAt > 0L }
+            .map { track ->
+                val played = java.util.Calendar.getInstance().apply { timeInMillis = track.lastPlayedAt }
+                val sameDayMonth = played.get(java.util.Calendar.DAY_OF_MONTH) == todayDay &&
+                    played.get(java.util.Calendar.MONTH) == todayMonth &&
+                    played.get(java.util.Calendar.YEAR) < todayYear
+                val sameDay = played.get(java.util.Calendar.DAY_OF_MONTH) == todayDay
+                val daysAgo = (nowMs - track.lastPlayedAt) / 86_400_000L
+                val score = (if (sameDayMonth) 120 else 0) +
+                    (if (sameDay) 45 else 0) +
+                    (if (daysAgo >= 30L) 25 else 0) +
+                    track.playCount.coerceAtMost(20)
+                track to score
+            }
+            .sortedWith(compareByDescending<Pair<Track, Int>> { it.second }
+                .thenByDescending { it.first.lastPlayedAt })
+            .take(5)
+            .map { it.first }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val isScanning: StateFlow<Boolean> = repository.isScanning
 
     // Firestore profile stream: strictly gated behind authenticated Google UID

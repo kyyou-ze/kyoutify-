@@ -125,6 +125,7 @@ fun HomeScreen(
     totalListeningPlays: Int = 0,
     activeEqPreset: EqualizerPreset = EqualizerPreset.SOFT_NATURAL,
     daylistMix: DaylistMix? = null,
+    onThisDayTracks: List<Track> = emptyList(),
     activeAudioLabPreset: AudioLabPreset = AudioLabPreset.NORMAL,
     onSelectAudioLabPreset: (AudioLabPreset) -> Unit = {},
     onPlayTrack: (Track) -> Unit,
@@ -513,6 +514,77 @@ fun HomeScreen(
                     daylist = daylistMix,
                     onPlay = { onPlayTrackList(daylistMix.tracks) }
                 )
+            }
+        }
+
+        if (onThisDayTracks.isNotEmpty()) {
+            item {
+                LiquidGlassCard(
+                    onClick = { onPlayTrackList(onThisDayTracks) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("on_this_day_card")
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = KyoutifyIcons.TimerFocus,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Kenangan Hari Ini",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "Putar semua",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        onThisDayTracks.take(3).forEach { track ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                KyoutifyAlbumArt(
+                                    artworkUri = track.artworkUri,
+                                    contentDescription = track.title,
+                                    size = 38.dp
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = track.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = track.artist,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
