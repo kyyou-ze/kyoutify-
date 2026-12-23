@@ -131,7 +131,6 @@ object KyoutifyMediaLibraryTree {
                     .setSubtitle(subtitle)
                     .setIsBrowsable(true)
                     .setIsPlayable(false)
-                    .setFolderType(MediaMetadata.FOLDER_TYPE_NONE)
                     .build()
             )
             .build()
