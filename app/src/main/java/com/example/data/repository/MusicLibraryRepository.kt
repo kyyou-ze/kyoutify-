@@ -505,6 +505,28 @@ class MusicLibraryRepository(
         }
     }
 
+    /** Daftarkan lagu hasil unduhan online ke pustaka lokal Kyoutify. */
+    suspend fun addDownloadedTrack(
+        uri: Uri,
+        title: String,
+        artist: String,
+        album: String = "Lagu Online",
+        durationMs: Long = 0L
+    ): Long = withContext(Dispatchers.IO) {
+        val trackId = -kotlin.math.abs(uri.toString().hashCode().toLong()).coerceAtLeast(1L)
+        dao.insertImportedTrack(
+            ImportedTrackEntity(
+                id = trackId,
+                title = title.ifBlank { "Lagu Unduhan" },
+                artist = artist.ifBlank { "Artis Tidak Diketahui" },
+                album = album,
+                durationMs = durationMs,
+                contentUri = uri.toString()
+            )
+        )
+        trackId
+    }
+
     suspend fun removeImportedTrack(trackId: Long) = withContext(Dispatchers.IO) {
         dao.deleteImportedTrack(trackId)
     }

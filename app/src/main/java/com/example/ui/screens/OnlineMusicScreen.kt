@@ -74,6 +74,8 @@ fun OnlineMusicScreen(
     sort: OnlineSort,
     isLoading: Boolean,
     resolvingOnlineId: String?,
+    downloadingOnlineId: String? = null,
+    onDownload: (OnlineTrack) -> Unit = {},
     currentTrackTitle: String?,
     isPlaying: Boolean,
     error: String?,
@@ -325,6 +327,7 @@ fun OnlineMusicScreen(
 
         items(tracks, key = { it.identifier + it.title }) { track ->
             val isResolving = resolvingOnlineId == track.identifier
+            val isDownloading = downloadingOnlineId == track.identifier
             val isActiveTrack = currentTrackTitle != null &&
                 currentTrackTitle.equals(track.title, ignoreCase = true)
 
@@ -417,7 +420,29 @@ fun OnlineMusicScreen(
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    IconButton(
+                        onClick = { if (!isDownloading) onDownload(track) },
+                        enabled = !isDownloading && resolvingOnlineId == null,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("download_online_${track.identifier}")
+                    ) {
+                        if (isDownloading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_download),
+                                contentDescription = "Unduh ${track.title}",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
                     LiquidGlassBox(
                         shape = CircleShape,
                         tintColor = MaterialTheme.colorScheme.primary,

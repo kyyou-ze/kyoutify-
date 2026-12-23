@@ -81,6 +81,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.model.OnlineTrack
 import com.example.model.PlaylistDetail
 import com.example.model.Track
 import com.example.ui.components.AddToPlaylistBottomSheet
@@ -91,6 +92,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import com.example.ui.components.KyoutifyIcons
+import com.example.ui.components.KyoutifyLoadingOverlay
 import com.example.ui.components.KyoutifySplashOverlay
 import com.example.ui.components.LibraryHealthSheet
 import com.example.ui.components.LiquidGlassBackdrop
@@ -120,6 +122,8 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private enum class StartupStage { Splash, Loading, Ready }
 
 @Composable
 fun KyoutifyApp(
@@ -162,6 +166,7 @@ fun KyoutifyApp(
     val onlineSort by viewModel.onlineSort.collectAsStateWithLifecycle()
     val isLoadingOnline by viewModel.isLoadingOnline.collectAsStateWithLifecycle()
     val resolvingOnlineId by viewModel.resolvingOnlineId.collectAsStateWithLifecycle()
+    val downloadingOnlineId by viewModel.downloadingOnlineId.collectAsStateWithLifecycle()
     val onlineError by viewModel.onlineError.collectAsStateWithLifecycle()
     val googleAccount by viewModel.googleAccount.collectAsStateWithLifecycle()
     val cloudProfileState by viewModel.cloudProfileState.collectAsStateWithLifecycle()
@@ -207,6 +212,49 @@ fun KyoutifyApp(
             }
         }.toTypedArray()
         permissionLauncher.launch(perms)
+    }
+
+    var pendingDownloadTrack by remember { mutableStateOf<OnlineTrack?>(null) }
+    val downloadPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val target = pendingDownloadTrack
+        pendingDownloadTrack = null
+        if (granted && target != null) {
+            viewModel.downloadOnlineTrack(target) { ok, message ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (ok) "\"${target.title}\" tersimpan di Music/Kyoutify"
+                        else message ?: "Gagal mengunduh lagu"
+                    )
+                }
+            }
+        } else {
+            scope.launch {
+                snackbarHostState.showSnackbar("Izin penyimpanan diperlukan untuk mengunduh lagu")
+            }
+        }
+    }
+
+    val requestOnlineDownload: (OnlineTrack) -> Unit = { target ->
+        val needsWritePermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) != PackageManager.PERMISSION_GRANTED
+        if (needsWritePermission) {
+            pendingDownloadTrack = target
+            downloadPermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            viewModel.downloadOnlineTrack(target) { ok, message ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (ok) "\"${target.title}\" tersimpan di Music/Kyoutify"
+                        else message ?: "Gagal mengunduh lagu"
+                    )
+                }
+            }
+        }
     }
 
     val audioFilePickerLauncher = rememberLauncherForActivityResult(
@@ -298,7 +346,7 @@ fun KyoutifyApp(
         }
     }
 
-    var showSplash by remember { mutableStateOf(true) }
+    var startupStage by remember { mutableStateOf(StartupStage.Splash) }
     var showNowPlaying by remember { mutableStateOf(false) }
     var showCarMode by remember { mutableStateOf(false) }
     var trackForPlaylistSheet by remember { mutableStateOf<Track?>(null) }
@@ -342,7 +390,7 @@ fun KyoutifyApp(
                         when {
                             queuedCount > 1 -> "Memutar $queuedCount lagu berurutan mulai \"${target.title}\""
                             queuedCount == 1 -> "Memutar \"${target.title}\""
-                            else -> "File audio tidak ditemukan untuk lagu ini"
+                            else -> "Stream audio tidak tersedia, coba lagi sebentar"
                         }
                     )
                 }
@@ -352,7 +400,7 @@ fun KyoutifyApp(
                 scope.launch {
                     snackbarHostState.showSnackbar(
                         if (ok) "Memutar \"${target.title}\""
-                        else "File audio tidak ditemukan untuk lagu ini"
+                        else "Stream audio tidak tersedia, coba lagi sebentar"
                     )
                 }
             }
@@ -370,10 +418,26 @@ fun KyoutifyApp(
         if (hasAudioPermission) {
             viewModel.scanDeviceMusic()
         }
-        delay(1350L)
-        showSplash = false
-        if (!hasAudioPermission) {
-            requestPermissionsFlow()
+    }
+
+    // Splash diputar sekali, lalu loading ditampilkan sampai pemindaian selesai.
+    LaunchedEffect(startupStage, isScanning, hasAudioPermission) {
+        if (startupStage == StartupStage.Loading) {
+            delay(650L)
+            if (!hasAudioPermission || !isScanning) {
+                startupStage = StartupStage.Ready
+                if (!hasAudioPermission) requestPermissionsFlow()
+            }
+        }
+    }
+    // Pengaman agar loading tidak menggantung jika pemindaian lebih lama dari perkiraan.
+    LaunchedEffect(startupStage) {
+        if (startupStage == StartupStage.Loading) {
+            delay(8_000L)
+            if (startupStage == StartupStage.Loading) {
+                startupStage = StartupStage.Ready
+                if (!hasAudioPermission) requestPermissionsFlow()
+            }
         }
     }
 
@@ -630,6 +694,8 @@ fun KyoutifyApp(
                                 sort = onlineSort,
                                 isLoading = isLoadingOnline,
                                 resolvingOnlineId = resolvingOnlineId,
+                                downloadingOnlineId = downloadingOnlineId,
+                                onDownload = requestOnlineDownload,
                                 currentTrackTitle = playbackState.currentTrack?.title,
                                 isPlaying = playbackState.isPlaying,
                                 error = onlineError,
@@ -1057,10 +1123,14 @@ fun KyoutifyApp(
             )
         }
 
-        // Dedicated Kyoutify Soft Loading Screen
+        // Splash + loading dari aset Lottie/SVG Kyoutify
         KyoutifySplashOverlay(
-            visible = showSplash,
-            statusText = if (isScanning) "Memindai koleksi lagu…" else "Menyiapkan ruang dengar…"
+            visible = startupStage == StartupStage.Splash,
+            onFinished = { startupStage = StartupStage.Loading }
+        )
+        KyoutifyLoadingOverlay(
+            visible = startupStage == StartupStage.Loading,
+            statusText = if (isScanning) "Memindai koleksi lagu…" else "Menyiapkan musikmu…"
         )
     }
 

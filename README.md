@@ -47,11 +47,15 @@ gradlew.bat assembleDebug
 
 ## Izin aplikasi
 
-Kyoutify meminta izin akses audio untuk menemukan musik lokal. Izin notifikasi dan foreground service digunakan untuk kontrol media dan playback di latar belakang. Berikan izin yang diminta ketika menggunakan fitur terkait.
+Kyoutify meminta izin akses audio untuk menemukan musik lokal. Izin notifikasi dan foreground service digunakan untuk kontrol media dan playback di latar belakang. Pada Android 9 ke bawah, izin tulis storage diminta saat mengunduh lagu online ke `Music/Kyoutify`. Berikan izin yang diminta ketika menggunakan fitur terkait.
 
 ## Katalog lagu online
 
 Lagu online diambil dari [Internet Archive Advanced Search API](https://archive.org/advancedsearch.php) dan `metadata` item. API ini terbuka, tidak memerlukan API key, serta tidak punya kuota harian; Kyoutify juga tidak membatasi jumlah halaman yang bisa dimuat. Karena sumbernya koleksi publik, ketersediaan tiap lagu bergantung pada item yang diunggah komunitas.
+
+Selain itu, hasil pencarian juga memuat katalog YouTube Music/Piped/Invidious, Audius, dan Internet Archive. Tombol unduh pada hasil pencarian menyimpan audio ke `Music/Kyoutify` sekaligus mendaftarkannya ke pustaka lokal. Stream yang berhasil di-resolve disimpan sementara dan lagu berikutnya di-antrean di-load di latar belakang agar tombol Next tidak menunggu resolusi ulang.
+
+Animasi splash dan loading memakai aset Lottie (`res/raw/kyoutify_splash.json`, `kyoutify_loading_icon.json`) dengan latar doodle SVG (`res/raw/kyoutify_background.svg`).
 
 ## Menyiapkan Login Google (Firebase Auth)
 

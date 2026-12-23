@@ -22,6 +22,7 @@ import com.example.data.repository.MonthlyRecapSummary
 import com.example.data.repository.DaylistMix
 import com.example.data.repository.OnlineMusicRepository
 import com.example.data.repository.OnlineSort
+import com.example.data.repository.OnlineTrackDownloader
 import com.example.data.repository.SmartMixEngine
 import com.example.data.repository.SonicBlendEngine
 import com.example.data.repository.SonicBlendProfile
@@ -162,6 +163,12 @@ class KyoutifyViewModel(
 
     private val _resolvingOnlineId = MutableStateFlow<String?>(null)
     val resolvingOnlineId: StateFlow<String?> = _resolvingOnlineId.asStateFlow()
+
+    private val _downloadingOnlineId = MutableStateFlow<String?>(null)
+    val downloadingOnlineId: StateFlow<String?> = _downloadingOnlineId.asStateFlow()
+
+    private val _downloadProgress = MutableStateFlow(0f)
+    val downloadProgress: StateFlow<Float> = _downloadProgress.asStateFlow()
 
     private val _isSyncingCloudProfile = MutableStateFlow(false)
     val isSyncingCloudProfile: StateFlow<Boolean> = _isSyncingCloudProfile.asStateFlow()
@@ -750,12 +757,14 @@ class KyoutifyViewModel(
             val catalog = _onlineTracks.value
             if (catalog.size > 1) {
                 onlineQueuePopulateJob = viewModelScope.launch {
-                    delay(1800L)
+                    // Mulai sesegera mungkin dengan lagu berikutnya agar tombol Next instan.
+                    delay(250L)
                     val idx = catalog.indexOfFirst { it.identifier == track.identifier }
                     val window = if (idx >= 0) {
-                        val start = (idx - 2).coerceAtLeast(0)
-                        val end = (idx + 7).coerceAtMost(catalog.size)
-                        catalog.subList(start, end)
+                        val next = catalog.drop(idx + 1).take(3)
+                        val previous = catalog.subList((idx - 2).coerceAtLeast(0), idx)
+                        val later = catalog.drop(idx + 4).take(3)
+                        previous + listOf(track) + next + later
                     } else {
                         listOf(resolved) + catalog.filterNot { it.identifier == track.identifier }.take(8)
                     }
@@ -804,6 +813,34 @@ class KyoutifyViewModel(
             }
             playback.playTracks(resolved.map { it.toTrack() }, 0)
             onResult(resolved.size)
+        }
+    }
+
+    /** Unduh lagu online ke Music/Kyoutify dan daftarkan ke pustaka lokal. */
+    fun downloadOnlineTrack(
+        track: OnlineTrack,
+        onResult: (Boolean, String?) -> Unit
+    ) {
+        if (_downloadingOnlineId.value != null) return
+        viewModelScope.launch {
+            _downloadingOnlineId.value = track.identifier
+            _downloadProgress.value = 0f
+            val result = OnlineTrackDownloader.download(container.appContext, track) { progress ->
+                _downloadProgress.value = progress
+            }
+            val saved = result.uri?.let { uri ->
+                runCatching {
+                    repository.addDownloadedTrack(
+                        uri = uri,
+                        title = track.title,
+                        artist = track.artist,
+                        durationMs = result.durationMs
+                    )
+                }.isSuccess
+            } == true
+            onResult(saved, if (saved) null else (result.error ?: "Gagal menyimpan lagu"))
+            _downloadingOnlineId.value = null
+            _downloadProgress.value = 0f
         }
     }
 

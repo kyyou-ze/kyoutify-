@@ -55,7 +55,10 @@ object OnlineMusicRepository {
         "https://api.piped.private.coffee",
         "https://pipedapi.ngn.tf",
         "https://pipedapi.ducks.party",
-        "https://pipedapi.darkness.services"
+        "https://pipedapi.darkness.services",
+        "https://pipedapi.reallyaweso.me",
+        "https://pipedapi.leptons.xyz",
+        "https://pipedapi.r4fo.com"
     )
 
     private val INVIDIOUS_INSTANCES = listOf(
@@ -63,8 +66,29 @@ object OnlineMusicRepository {
         "https://invidious.nerdvpn.de",
         "https://yewtu.be",
         "https://invidious.privacyredirect.com",
-        "https://iv.datura.network"
+        "https://iv.datura.network",
+        "https://inv.us.projectsegfau.lt",
+        "https://invidious.f5.si"
     )
+
+    /** Stream yt yang sudah berhasil di-resolve, dipakai ulang agar Next/play tanpa delay. */
+    private val resolvedStreamCache = java.util.concurrent.ConcurrentHashMap<String, OnlineTrack>()
+
+    private fun cacheResolvedStream(track: OnlineTrack) {
+        if (track.identifier.startsWith("yt:") && !track.streamUrl.isNullOrBlank()) {
+            resolvedStreamCache[track.identifier] = track
+        }
+    }
+
+    private fun cachedResolvedStream(track: OnlineTrack): OnlineTrack? {
+        val cached = resolvedStreamCache[track.identifier]?.takeIf { it.isPlayable } ?: return null
+        return cached.copy(
+            title = track.title,
+            artist = track.artist.ifBlank { cached.artist },
+            artworkUrl = track.artworkUrl ?: cached.artworkUrl,
+            durationMs = track.durationMs.takeIf { ms -> ms > 0L } ?: cached.durationMs
+        )
+    }
 
     @Volatile
     private var cachedVisitorData: String? = null
@@ -637,7 +661,15 @@ object OnlineMusicRepository {
                 }
             }
 
-            // 2. Piped mirrors secara paralel
+            // 2. Cobalt sebagai resolver cadangan (sering lolos saat player YouTube menolak klien)
+            jobs += launch {
+                val candidate = fetchCobaltCandidate(videoId, track) ?: return@launch
+                unverifiedBackup.compareAndSet(null, candidate)
+                val url = candidate.streamUrl ?: return@launch
+                if (probeAudioStreamUrl(url)) verifiedChannel.trySend(candidate)
+            }
+
+            // 3. Piped mirrors secara paralel
             PIPED_INSTANCES.forEach { base ->
                 jobs += launch {
                     val raw = httpGetString("$base/streams/${enc(videoId)}", connectMs = 2600, readMs = 4000)
@@ -651,7 +683,7 @@ object OnlineMusicRepository {
                 }
             }
 
-            // 3. Invidious mirrors secara paralel (dukung proxy local=true maupun URL langsung jika proxy diblokir)
+            // 4. Invidious mirrors secara paralel (dukung proxy local=true maupun URL langsung jika proxy diblokir)
             INVIDIOUS_INSTANCES.forEach { base ->
                 jobs += launch {
                     val raw = httpGetString("$base/api/v1/videos/${enc(videoId)}", connectMs = 2600, readMs = 4000)
@@ -683,7 +715,9 @@ object OnlineMusicRepository {
 
             val winner = withTimeoutOrNull(6500L) {
                 verifiedChannel.receiveCatching().getOrNull()
-            } ?: unverifiedBackup.get()
+            } ?: unverifiedBackup.get()?.takeIf { candidate ->
+                candidate.streamUrl?.let(::probeAudioStreamUrl) == true
+            }
 
             allDoneAwaiter.cancel()
             jobs.forEach { it.cancel() }
@@ -733,6 +767,39 @@ object OnlineMusicRepository {
             cachedVisitorData = visitor
         }
         return visitor
+    }
+
+    /** Resolver cadangan via Cobalt: mengembalikan URL audio langsung dari video YouTube. */
+    private fun fetchCobaltCandidate(videoId: String, track: OnlineTrack): OnlineTrack? {
+        val body = buildJsonObject {
+            put("url", "https://www.youtube.com/watch?v=$videoId")
+            put("videoQuality", "144")
+            put("downloadMode", "auto")
+        }.toString()
+        val raw = httpPostJsonString(urlString = "https://api.cobalt.tools/", jsonBody = body)
+            ?: return null
+        val obj = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
+            ?: return null
+        val status = obj.stringOrNull("status")
+        val directUrl = obj.stringOrNull("url")
+            ?.takeIf { it.startsWith("http") }
+        val pickerUrl = (obj["picker"] as? JsonArray)
+            ?.mapNotNull { el ->
+                (el as? JsonObject)?.let { item ->
+                    val type = item.stringOrNull("type").orEmpty()
+                    val url = item.stringOrNull("url")?.takeIf { it.startsWith("http") } ?: return@let null
+                    url to type
+                }
+            }
+            ?.let { entries ->
+                entries.firstOrNull { (_, type) -> type.contains("audio", ignoreCase = true) }?.first
+                    ?: entries.firstOrNull()?.first
+            }
+        val streamUrl = when (status) {
+            "success", "tunnel", "picker" -> directUrl ?: pickerUrl
+            else -> null
+        } ?: return null
+        return track.copy(streamUrl = streamUrl, bitrateKbps = 128)
     }
 
     private fun fetchYoutubeiPlayerCandidate(
@@ -1211,10 +1278,18 @@ object OnlineMusicRepository {
             }
 
             if (track.identifier.startsWith("yt:")) {
+                cachedResolvedStream(track)?.let { return@withContext listOf(it) }
                 val resolved = resolveYoutubePlayableTrack(track)
-                if (resolved?.isPlayable == true) return@withContext listOf(resolved)
+                if (resolved?.isPlayable == true) {
+                    cacheResolvedStream(resolved)
+                    return@withContext listOf(resolved)
+                }
                 val fallback = findPlayableFallbackFromOpenCatalogs(track)
-                return@withContext if (fallback?.isPlayable == true) listOf(fallback) else emptyList()
+                if (fallback?.isPlayable == true) {
+                    cacheResolvedStream(fallback)
+                    return@withContext listOf(fallback)
+                }
+                return@withContext emptyList()
             }
 
             val metadata = fetchMetadata(track.identifier) ?: return@withContext emptyList()
@@ -1351,33 +1426,56 @@ object OnlineMusicRepository {
         val artistPart = track.artist.takeUnless {
             it.isBlank() || it.equals("Musik Terkini", ignoreCase = true)
         }.orEmpty()
-        val query = listOf(cleanTitle, artistPart).filter { it.isNotBlank() }.joinToString(" ")
-        if (query.isBlank()) return null
+        // Coba beberapa variasi-query agar lagu Indonesia dengan judul panjang/feat. tetap ketemu.
+        val queries = LinkedHashSet<String>()
+        listOf(
+            "$cleanTitle $artistPart",
+            cleanTitle,
+            "$artistPart $cleanTitle",
+            artistPart
+        )
+            .map { it.replace(Regex("""\s+"""), " ").trim() }
+            .filter { it.length >= 3 }
+            .forEach(queries::add)
+        if (queries.isEmpty()) return null
 
-        val audiusBest = runCatching { searchAudius(query) }.getOrDefault(emptyList())
-            .asSequence()
-            .filter { !it.streamUrl.isNullOrBlank() }
-            .map { candidate -> candidate to scoreOnlineMatch(query, candidate) }
-            .filter { (_, score) -> score >= 60 }
-            .maxByOrNull { (_, score) -> score }
-            ?.first
-        if (audiusBest != null) {
-            return audiusBest.copy(
+        var bestAudius: Pair<OnlineTrack, Int>? = null
+        var bestArchive: Pair<OnlineTrack, Int>? = null
+
+        for (query in queries.take(3)) {
+            runCatching { searchAudius(query) }.getOrDefault(emptyList())
+                .filter { !it.streamUrl.isNullOrBlank() }
+                .forEach { candidate ->
+                    val score = scoreOnlineMatch(query, candidate)
+                    val current = bestAudius
+                    if (score >= 40 && (current == null || score > current.second)) {
+                        bestAudius = candidate to score
+                    }
+                }
+
+            runCatching {
+                browseArchive(sanitized = query, page = 1, sort = OnlineSort.RELEVANT).items
+            }.getOrDefault(emptyList())
+                .forEach { candidate ->
+                    val score = scoreOnlineMatch(query, candidate)
+                    val current = bestArchive
+                    if (score >= 45 && (current == null || score > current.second)) {
+                        bestArchive = candidate to score
+                    }
+                }
+
+            if ((bestAudius?.second ?: 0) >= 75) break
+        }
+
+        bestAudius?.first?.let { audius ->
+            return audius.copy(
                 title = track.title,
-                artist = track.artist.ifBlank { audiusBest.artist },
-                artworkUrl = track.artworkUrl ?: audiusBest.artworkUrl
+                artist = track.artist.ifBlank { audius.artist },
+                artworkUrl = track.artworkUrl ?: audius.artworkUrl
             )
         }
 
-        val archiveBest = runCatching { browseArchive(sanitized = query, page = 1, sort = OnlineSort.RELEVANT).items }
-            .getOrDefault(emptyList())
-            .asSequence()
-            .map { candidate -> candidate to scoreOnlineMatch(query, candidate) }
-            .filter { (_, score) -> score >= 60 }
-            .maxByOrNull { (_, score) -> score }
-            ?.first
-            ?: return null
-
+        val archiveBest = bestArchive?.first ?: return null
         val resolvedArchive = resolvePlayableFiles(archiveBest).firstOrNull { it.isPlayable } ?: return null
         return resolvedArchive.copy(
             title = track.title,
