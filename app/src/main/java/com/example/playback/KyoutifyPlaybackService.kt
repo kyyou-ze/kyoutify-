@@ -227,11 +227,6 @@ class KyoutifyPlaybackService : MediaLibraryService() {
         }
 
         override fun onConnect(
-            session: MediaSession,
-            controller: MediaSession.ControllerInfo
-        ): MediaSession.ConnectionResult = acceptedCommands(session)
-
-        override fun onConnect(
             session: MediaLibrarySession,
             controller: MediaSession.ControllerInfo
         ): MediaSession.ConnectionResult = acceptedCommands(session)
