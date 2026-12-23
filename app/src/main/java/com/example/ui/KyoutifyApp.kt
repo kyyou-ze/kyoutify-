@@ -199,7 +199,7 @@ fun KyoutifyApp(
     var showPermissionRationale by remember { mutableStateOf(false) }
     var permissionRequestAttempted by remember { mutableStateOf(false) }
 
-    val openAppSettings = {
+    val openAppSettings: () -> Unit = {
         runCatching {
             context.startActivity(
                 Intent(
@@ -208,6 +208,7 @@ fun KyoutifyApp(
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }
+        Unit
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
