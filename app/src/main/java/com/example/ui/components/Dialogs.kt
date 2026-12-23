@@ -665,6 +665,7 @@ fun ThemeAndBackupSheet(
     onSelectTheme: (KyoutifyAccentTheme) -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
+    onExportStatsCsv: () -> Unit = {},
     onOpenFolderBlacklist: () -> Unit = {},
     onOpenLibraryHealth: () -> Unit = {},
     isCheckingUpdate: Boolean = false,
@@ -867,8 +868,22 @@ fun ThemeAndBackupSheet(
                         Text("Impor .json", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                LiquidGlassButton(
+                    onClick = {
+                        onDismiss()
+                        onExportStatsCsv()
+                    },
+                    prominent = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("export_stats_csv_button")
+                ) {
+                    Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Ekspor Statistik Dengarkan (.csv)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 Text(
-                    text = "Mencadangkan playlist kustom, lagu disukai, lirik .lrc, dan editan metadata.",
+                    text = "Cadangan .json mencakup playlist, favorit, lirik .lrc, metadata, mood, bookmark & statistik. CSV berisi rekap putaran per lagu.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )

@@ -1002,6 +1002,51 @@ class MusicLibraryRepository(
         }.getOrNull()
     }
 
+    /** Ekspor statistik dengarkan per lagu & ringkasan bulanan ke CSV (UTF-8, aman untuk Excel/Sheets). */
+    suspend fun exportListeningStatsCsv(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val stats = dao.getAllPlayStatsSnapshot().associateBy { it.trackId }
+            val monthly = dao.getAllMonthlyPlayStatsSnapshot()
+            val tracks = allTracks.first()
+            val monthlyByTrack = monthly.groupBy { it.trackId }
+            val lines = buildList {
+                add("Judul,Artis,Album,Total Diputar,Total Menit,Terakhir Diputar,Bulan Aktif,Total Putar Bulanan")
+                tracks.forEach { track ->
+                    val s = stats[track.id] ?: return@forEach
+                    if (s.playCount <= 0) return@forEach
+                    val months = monthlyByTrack[track.id].orEmpty()
+                    val monthSummary = months.joinToString("; ") { "${it.yearMonth}:${it.playCount}" }
+                    val monthPlays = months.sumOf { it.playCount }
+                    add(listOf(
+                        csvCell(track.title),
+                        csvCell(track.artist),
+                        csvCell(track.album),
+                        s.playCount.toString(),
+                        (s.totalListenMs / 60_000L).toString(),
+                        csvCell(if (s.lastPlayedAt > 0L) java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(s.lastPlayedAt)) else ""),
+                        csvCell(monthSummary),
+                        monthPlays.toString()
+                    ).joinToString(","))
+                }
+            }
+            val output = context.contentResolver.openOutputStream(uri) ?: return@runCatching false
+            output.bufferedWriter().use { writer ->
+                writer.write("\uFEFF")
+                lines.forEach { writer.write(it); writer.write("\n") }
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun csvCell(value: String?): String {
+        val safe = value.orEmpty()
+        return if (safe.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
+            "\"${safe.replace("\"", "\"\"")}\""
+        } else {
+            safe
+        }
+    }
+
     // JSON Backup & Restore (v2: playlist, favorit, lirik, metadata, mood, bookmark, statistik, info audio & profil EQ)
     suspend fun exportBackupToUri(uri: Uri, currentTracks: List<Track>): Boolean = withContext(Dispatchers.IO) {
         runCatching {

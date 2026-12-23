@@ -76,6 +76,7 @@ fun PlaylistDetailScreen(
     onAutoFetchMetadata: (Track) -> Unit = {},
     onStartRadio: (Track) -> Unit = {},
     onExportM3u8: (PlaylistDetail) -> Unit = {},
+    onDownloadOffline: (PlaylistDetail) -> Unit = {},
     bottomContentPadding: Dp,
     modifier: Modifier = Modifier
 ) {
@@ -186,19 +187,36 @@ fun PlaylistDetailScreen(
                             )
                         }
                     }
-                    if (detail.tracks.isNotEmpty()) {
-                        LiquidGlassPill(
-                            selected = false,
-                            onClick = { onExportM3u8(detail) },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = Modifier.testTag("export_m3u8_button")
-                        ) {
-                            Text(
-                                text = "Ekspor .m3u8",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TextPrimary,
-                                maxLines = 1
-                            )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (detail.tracks.any { it.isOnline }) {
+                            LiquidGlassPill(
+                                selected = false,
+                                onClick = { onDownloadOffline(detail) },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.testTag("download_playlist_offline_button")
+                            ) {
+                                Text(
+                                    text = "Unduh Offline",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextPrimary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        if (detail.tracks.isNotEmpty()) {
+                            LiquidGlassPill(
+                                selected = false,
+                                onClick = { onExportM3u8(detail) },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.testTag("export_m3u8_button")
+                            ) {
+                                Text(
+                                    text = "Ekspor .m3u8",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextPrimary,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }

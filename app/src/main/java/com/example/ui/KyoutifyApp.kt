@@ -360,6 +360,21 @@ fun KyoutifyApp(
         }
     }
 
+    val statsExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportListeningStatsCsv(uri) { ok ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (ok) "Statistik dengarkan berhasil diekspor ke CSV"
+                        else "Gagal mengekspor statistik CSV"
+                    )
+                }
+            }
+        }
+    }
+
     val backupImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -935,6 +950,24 @@ fun KyoutifyApp(
                                     val safeName = playlistDetail.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
                                     m3uExportLauncher.launch("${safeName}.m3u8")
                                 },
+                                onDownloadOffline = { playlistDetail ->
+                                    viewModel.downloadPlaylistForOffline(playlistDetail.tracks) { done, total ->
+                                        if (total > 0) {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    if (done == total) "$done lagu playlist berhasil diunduh untuk offline"
+                                                    else "$done dari $total lagu berhasil diunduh"
+                                                )
+                                            }
+                                        } else {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    "Tidak ada lagu online yang cocok di katalog untuk diunduh"
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
                                 bottomContentPadding = bottomOverlayPadding
                             )
                         }
@@ -1336,6 +1369,9 @@ fun KyoutifyApp(
             },
             onImportBackup = {
                 backupImportLauncher.launch(arrayOf("application/json", "*/*"))
+            },
+            onExportStatsCsv = {
+                statsExportLauncher.launch("kyoutify_statistik.csv")
             },
             onOpenFolderBlacklist = { showFolderBlacklistSheet = true },
             onOpenLibraryHealth = {

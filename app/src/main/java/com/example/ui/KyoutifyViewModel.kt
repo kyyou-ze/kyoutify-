@@ -67,6 +67,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.channels.awaitClose
 
 enum class LibraryFilter(val label: String) {
@@ -777,11 +779,78 @@ class KyoutifyViewModel(
             _onlineTotal.value = response.total
             _onlinePage.value = page
             _onlineHasMore.value = response.items.isNotEmpty() && merged.size < response.total
+            if (term.isBlank() && page == 1 && !append && response.items.isNotEmpty()) {
+                cacheOnlineCatalog(response.items)
+            }
         }.onFailure { error ->
             if (error is CancellationException) throw error
+            if (term.isBlank() && page == 1 && !append) {
+                val cached = readCachedOnlineCatalog()
+                if (cached.isNotEmpty()) {
+                    _onlineTracks.value = cached
+                    _onlineTotal.value = cached.size
+                    _onlinePage.value = 1
+                    _onlineHasMore.value = false
+                    _onlineError.value = "Katalog online tidak tersedia · menampilkan salinan terakhir"
+                    _isLoadingOnline.value = false
+                    return
+                }
+            }
             _onlineError.value = error.message ?: "Gagal memuat lagu online"
         }
         _isLoadingOnline.value = false
+    }
+
+    /** Salinan manifest katalog populer terakhir agar tetap bisa dijelajah saat offline. */
+    private fun cacheOnlineCatalog(items: List<OnlineTrack>) {
+        runCatching {
+            val array = JSONArray()
+            items.take(80).forEach { track ->
+                array.put(JSONObject().apply {
+                    put("identifier", track.identifier)
+                    put("title", track.title)
+                    put("artist", track.artist)
+                    put("publisher", track.publisher.orEmpty())
+                    put("artworkUrl", track.artworkUrl.orEmpty())
+                    put("streamUrl", track.streamUrl.orEmpty())
+                    put("fileName", track.fileName.orEmpty())
+                    put("durationMs", track.durationMs)
+                    put("bitrateKbps", track.bitrateKbps)
+                    put("sourceLabel", track.sourceLabel)
+                })
+            }
+            container.appContext
+                .getSharedPreferences("kyoutify_catalog_cache", Context.MODE_PRIVATE)
+                .edit()
+                .putString("last_catalog", array.toString())
+                .putLong("cached_at", System.currentTimeMillis())
+                .apply()
+        }
+    }
+
+    private fun readCachedOnlineCatalog(): List<OnlineTrack> {
+        return runCatching {
+            val raw = container.appContext
+                .getSharedPreferences("kyoutify_catalog_cache", Context.MODE_PRIVATE)
+                .getString("last_catalog", null)
+                ?: return@runCatching emptyList()
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                val obj = array.optJSONObject(i) ?: return@mapNotNull null
+                OnlineTrack(
+                    identifier = obj.optString("identifier"),
+                    title = obj.optString("title"),
+                    artist = obj.optString("artist"),
+                    publisher = obj.optString("publisher").ifBlank { null },
+                    artworkUrl = obj.optString("artworkUrl").ifBlank { null },
+                    streamUrl = obj.optString("streamUrl").ifBlank { null },
+                    fileName = obj.optString("fileName").ifBlank { null },
+                    durationMs = obj.optLong("durationMs"),
+                    bitrateKbps = obj.optInt("bitrateKbps"),
+                    sourceLabel = obj.optString("sourceLabel").ifBlank { "Lagu Penuh" }
+                )
+            }.filter { it.identifier.isNotBlank() && it.title.isNotBlank() }
+        }.getOrDefault(emptyList())
     }
 
     fun playOnlineTrack(track: OnlineTrack, onResult: (Boolean) -> Unit) {
@@ -888,6 +957,37 @@ class KyoutifyViewModel(
             onResult(saved, if (saved) null else (result.error ?: "Gagal menyimpan lagu"))
             _downloadingOnlineId.value = null
             _downloadProgress.value = 0f
+        }
+    }
+
+    /** Unduh semua lagu online dalam playlist ke pustaka lokal agar bisa diputar tanpa internet. */
+    fun downloadPlaylistForOffline(
+        tracks: List<Track>,
+        onProgress: (done: Int, total: Int) -> Unit
+    ) {
+        val catalogById = _onlineTracks.value.associateBy { it.toTrack().id }
+        val targets = tracks.mapNotNull { catalogById[it.id] }.distinctBy { it.identifier }
+        if (targets.isEmpty()) {
+            onProgress(0, 0)
+            return
+        }
+        viewModelScope.launch {
+            var done = 0
+            for (track in targets) {
+                val result = OnlineTrackDownloader.download(container.appContext, track) { }
+                result.uri?.let { uri ->
+                    runCatching {
+                        repository.addDownloadedTrack(
+                            uri = uri,
+                            title = track.title,
+                            artist = track.artist,
+                            durationMs = result.durationMs
+                        )
+                    }
+                    done++
+                }
+                onProgress(done, targets.size)
+            }
         }
     }
 
@@ -1118,6 +1218,13 @@ class KyoutifyViewModel(
     fun exportBackup(uri: Uri, onComplete: (Boolean) -> Unit) {
         viewModelScope.launch {
             val ok = repository.exportBackupToUri(uri, rawAllTracks.value)
+            onComplete(ok)
+        }
+    }
+
+    fun exportListeningStatsCsv(uri: Uri, onComplete: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val ok = repository.exportListeningStatsCsv(uri)
             onComplete(ok)
         }
     }
