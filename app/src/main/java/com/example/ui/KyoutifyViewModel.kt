@@ -280,9 +280,19 @@ class KyoutifyViewModel(
     val monthlyRecap: StateFlow<MonthlyRecapSummary> = repository.monthlyRecapSummary
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MonthlyRecapSummary())
 
-    val daylistMix: StateFlow<DaylistMix?> = combine(allTracks, favoriteIds) { tracks, favs ->
-        SmartMixEngine.buildDaylist(tracks, favs)
+    val dislikedTrackIds: StateFlow<Set<Long>> = preferences.dislikedTrackIdsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val daylistMix: StateFlow<DaylistMix?> = combine(allTracks, favoriteIds, dislikedTrackIds) { tracks, favs, disliked ->
+        SmartMixEngine.buildDaylist(tracks, favs, dislikedIds = disliked)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Tandai lagu agar tidak muncul lagi di Daylist & Song Radio. */
+    fun toggleTrackDisliked(trackId: Long) {
+        viewModelScope.launch {
+            runCatching { preferences.toggleDislikedTrack(trackId) }
+        }
+    }
 
     val isScanning: StateFlow<Boolean> = repository.isScanning
 
@@ -537,7 +547,11 @@ class KyoutifyViewModel(
     }
 
     fun startSongRadio(seedTrack: Track) {
-        val radioQueue = SmartMixEngine.buildSongRadio(seedTrack, allTracks.value)
+        val radioQueue = SmartMixEngine.buildSongRadio(
+            seedTrack = seedTrack,
+            allTracks = allTracks.value,
+            dislikedIds = dislikedTrackIds.value
+        )
         playback.playTracks(radioQueue, 0)
     }
 

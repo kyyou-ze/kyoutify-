@@ -182,6 +182,7 @@ fun KyoutifyApp(
     val updateStatusMessage by viewModel.updateStatusMessage.collectAsStateWithLifecycle()
     val customUpdateSource by viewModel.customUpdateSource.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
+    val dislikedTrackIds by viewModel.dislikedTrackIds.collectAsStateWithLifecycle()
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -1171,6 +1172,8 @@ fun KyoutifyApp(
                     onRemoveFromQueue = viewModel::removeFromQueue,
                     onSetSleepTimer = viewModel::setSleepTimer,
                     onSetSleepTimerUntilTrackEnd = viewModel::setSleepTimerUntilTrackEnd,
+                    isTrackDisliked = activeTrack.id in dislikedTrackIds,
+                    onToggleTrackDisliked = { viewModel.toggleTrackDisliked(activeTrack.id) },
                     onToggleWindDown = viewModel::setWindDownOnSleepTimer,
                     onRestartFromBeginning = viewModel::restartFromBeginning,
                     onToggleManualBookmark = viewModel::toggleManualBookmark,

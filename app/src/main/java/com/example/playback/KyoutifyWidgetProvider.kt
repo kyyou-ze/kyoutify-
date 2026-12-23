@@ -24,9 +24,14 @@ class KyoutifyWidgetProvider : AppWidgetProvider() {
         val artist = prefs.getString(KEY_ARTIST, "Ketuk untuk memutar musik") ?: "Ketuk untuk memutar musik"
         val isPlaying = prefs.getBoolean(KEY_IS_PLAYING, false)
         val artUri = prefs.getString(KEY_ART_URI, null)
+        val isFavorite = prefs.getBoolean(KEY_IS_FAVORITE, false)
+        val positionMs = prefs.getLong(KEY_POSITION_MS, 0L)
+        val durationMs = prefs.getLong(KEY_DURATION_MS, 0L)
 
         appWidgetIds.forEach { appWidgetId ->
-            val views = buildRemoteViews(context, title, artist, isPlaying, artUri)
+            val views = buildRemoteViews(
+                context, title, artist, isPlaying, artUri, isFavorite, positionMs, durationMs
+            )
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
     }
@@ -34,7 +39,7 @@ class KyoutifyWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         when (intent.action) {
-            ACTION_PLAY_PAUSE, ACTION_NEXT, ACTION_PREV -> {
+            ACTION_PLAY_PAUSE, ACTION_NEXT, ACTION_PREV, ACTION_FAVORITE, ACTION_SLEEP_TIMER -> {
                 val serviceIntent = Intent(context, KyoutifyPlaybackService::class.java).apply {
                     action = intent.action
                 }
@@ -51,34 +56,51 @@ class KyoutifyWidgetProvider : AppWidgetProvider() {
         const val ACTION_PLAY_PAUSE = "com.example.kyoutify.WIDGET_PLAY_PAUSE"
         const val ACTION_NEXT = "com.example.kyoutify.WIDGET_NEXT"
         const val ACTION_PREV = "com.example.kyoutify.WIDGET_PREV"
+        const val ACTION_FAVORITE = "com.example.kyoutify.WIDGET_FAVORITE"
+        const val ACTION_SLEEP_TIMER = "com.example.kyoutify.WIDGET_SLEEP_TIMER"
 
         private const val PREFS_NAME = "kyoutify_widget_state"
         private const val KEY_TITLE = "title"
         private const val KEY_ARTIST = "artist"
         private const val KEY_IS_PLAYING = "is_playing"
         private const val KEY_ART_URI = "art_uri"
+        private const val KEY_IS_FAVORITE = "is_favorite"
+        private const val KEY_POSITION_MS = "position_ms"
+        private const val KEY_DURATION_MS = "duration_ms"
 
         fun updateWidgetState(
             context: Context,
             title: String,
             artist: String,
             isPlaying: Boolean,
-            artworkUri: String?
+            artworkUri: String?,
+            isFavorite: Boolean = false,
+            positionMs: Long = 0L,
+            durationMs: Long = 0L
         ) {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                 .putString(KEY_TITLE, title)
                 .putString(KEY_ARTIST, artist)
                 .putBoolean(KEY_IS_PLAYING, isPlaying)
                 .putString(KEY_ART_URI, artworkUri)
+                .putBoolean(KEY_IS_FAVORITE, isFavorite)
+                .putLong(KEY_POSITION_MS, positionMs)
+                .putLong(KEY_DURATION_MS, durationMs)
                 .apply()
 
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, KyoutifyWidgetProvider::class.java))
             if (ids.isNotEmpty()) {
-                ids.forEach { id ->
-                    manager.updateAppWidget(id, buildRemoteViews(context, title, artist, isPlaying, artworkUri))
-                }
+                val views = buildRemoteViews(
+                    context, title, artist, isPlaying, artworkUri, isFavorite, positionMs, durationMs
+                )
+                ids.forEach { id -> manager.updateAppWidget(id, views) }
             }
+        }
+
+        private fun formatWidgetTime(ms: Long): String {
+            val totalSec = (ms.coerceAtLeast(0L) / 1000L).toInt()
+            return "%d:%02d".format(totalSec / 60, totalSec % 60)
         }
 
         private fun buildRemoteViews(
@@ -86,14 +108,29 @@ class KyoutifyWidgetProvider : AppWidgetProvider() {
             title: String,
             artist: String,
             isPlaying: Boolean,
-            artworkUri: String?
+            artworkUri: String?,
+            isFavorite: Boolean,
+            positionMs: Long,
+            durationMs: Long
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.kyoutify_widget)
             views.setTextViewText(R.id.widget_title, title)
             views.setTextViewText(R.id.widget_artist, artist)
+            views.setTextViewText(
+                R.id.widget_progress,
+                if (durationMs > 0L) {
+                    "${formatWidgetTime(positionMs)} / ${formatWidgetTime(durationMs)}"
+                } else {
+                    ""
+                }
+            )
             views.setImageViewResource(
                 R.id.widget_play_pause,
                 if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+            )
+            views.setImageViewResource(
+                R.id.widget_favorite,
+                if (isFavorite) R.drawable.ic_widget_heart_filled else R.drawable.ic_widget_heart
             )
 
             if (!artworkUri.isNullOrBlank()) {
@@ -127,6 +164,14 @@ class KyoutifyWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(
                 R.id.widget_prev,
                 actionPendingIntent(context, ACTION_PREV, 13)
+            )
+            views.setOnClickPendingIntent(
+                R.id.widget_favorite,
+                actionPendingIntent(context, ACTION_FAVORITE, 14)
+            )
+            views.setOnClickPendingIntent(
+                R.id.widget_sleep_timer,
+                actionPendingIntent(context, ACTION_SLEEP_TIMER, 15)
             )
 
             return views

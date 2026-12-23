@@ -156,6 +156,8 @@ fun NowPlayingScreen(
     onRemoveFromQueue: (Int) -> Unit = {},
     onSetSleepTimer: (Int?) -> Unit,
     onSetSleepTimerUntilTrackEnd: () -> Unit = {},
+    isTrackDisliked: Boolean = false,
+    onToggleTrackDisliked: () -> Unit = {},
     onToggleWindDown: (Boolean) -> Unit = {},
     onRestartFromBeginning: () -> Unit = {},
     onToggleManualBookmark: () -> Unit = {},
@@ -431,6 +433,25 @@ fun NowPlayingScreen(
                                     showAudioTechDialog = true
                                 }
                             )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (isTrackDisliked) "Pulihkan rekomendasi lagu ini" else "Jangan rekomendasikan lagu ini",
+                                        color = TextPrimary
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isTrackDisliked) KyoutifyIcons.ThumbUp else KyoutifyIcons.ThumbDown,
+                                        contentDescription = null,
+                                        tint = if (isTrackDisliked) MaterialTheme.colorScheme.primary else TextSecondary
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onToggleTrackDisliked()
+                                }
+                            )
                         }
                     }
                 }
@@ -455,6 +476,9 @@ fun NowPlayingScreen(
                 }
                 if (playbackState.sleepAtTrackEnd) {
                     StatusPillBadge(text = "Timer: akhir lagu ini")
+                }
+                if (isTrackDisliked) {
+                    StatusPillBadge(text = "Tidak direkomendasikan")
                 }
                 if (playbackState.pomodoro.isActive) {
                     StatusPillBadge(

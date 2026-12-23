@@ -507,6 +507,63 @@ object KyoutifyIcons {
         }
     }
 
+    val ThumbDown: ImageVector by lazy {
+        simpleIcon("ThumbDown") {
+            moveTo(15f, 3f)
+            horizontalLineTo(6f)
+            curveTo(5.17f, 3f, 4.46f, 3.5f, 4.16f, 4.22f)
+            lineTo(1.14f, 11.27f)
+            curveTo(1.05f, 11.5f, 1f, 11.74f, 1f, 12f)
+            verticalLineToRelative(2f)
+            curveTo(1f, 13.1f, 1.9f, 14f, 3f, 14f)
+            horizontalLineToRelative(6.31f)
+            lineToRelative(-0.95f, 4.57f)
+            lineToRelative(-0.03f, 0.32f)
+            curveTo(5.33f, 19.3f, 5.5f, 19.68f, 5.77f, 19.95f)
+            lineTo(6.83f, 21f)
+            lineToRelative(6.59f, -6.59f)
+            curveTo(13.78f, 14.05f, 14f, 13.55f, 14f, 13f)
+            verticalLineTo(5f)
+            curveTo(14f, 3.9f, 13.1f, 3f, 12f, 3f)
+            close()
+            moveTo(16f, 3f)
+            verticalLineToRelative(12f)
+            horizontalLineToRelative(4f)
+            verticalLineTo(3f)
+            horizontalLineTo(16f)
+            close()
+        }
+    }
+
+    val ThumbUp: ImageVector by lazy {
+        simpleIcon("ThumbUp") {
+            moveTo(1f, 21f)
+            horizontalLineToRelative(4f)
+            verticalLineTo(9f)
+            horizontalLineTo(1f)
+            verticalLineToRelative(12f)
+            close()
+            moveTo(23f, 10f)
+            curveTo(23f, 8.9f, 22.1f, 8f, 21f, 8f)
+            horizontalLineToRelative(-6.31f)
+            lineToRelative(0.95f, -4.57f)
+            lineToRelative(0.03f, -0.32f)
+            curveTo(15.67f, 2.7f, 15.5f, 2.32f, 15.23f, 2.05f)
+            lineTo(14.17f, 1f)
+            lineTo(7.59f, 7.59f)
+            curveTo(7.22f, 7.95f, 7f, 8.45f, 7f, 9f)
+            verticalLineToRelative(10f)
+            curveTo(7f, 20.1f, 7.9f, 21f, 9f, 21f)
+            horizontalLineToRelative(9f)
+            curveTo(9.83f, 21f, 10.54f, 20.5f, 10.84f, 19.78f)
+            lineToRelative(3.02f, -7.05f)
+            curveTo(13.95f, 12.5f, 14f, 12.26f, 14f, 12f)
+            verticalLineToRelative(-2f)
+            horizontalLineTo(23f)
+            close()
+        }
+    }
+
     private fun simpleIcon(
         name: String,
         block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit

@@ -16,9 +16,11 @@ object SmartMixEngine {
     fun buildDaylist(
         tracks: List<Track>,
         favoriteIds: Set<Long>,
-        hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
+        dislikedIds: Set<Long> = emptySet()
     ): DaylistMix? {
-        if (tracks.isEmpty()) return null
+        val eligibleTracks = if (dislikedIds.isEmpty()) tracks else tracks.filter { it.id !in dislikedIds }
+        if (eligibleTracks.isEmpty()) return null
 
         val (title, subtitle, timeTag, preferredMoods) = when (hourOfDay) {
             in 5..10 -> Quad(
@@ -47,7 +49,7 @@ object SmartMixEngine {
             )
         }
 
-        val scored = tracks.map { track ->
+        val scored = eligibleTracks.map { track ->
             var score = 0
             if (track.moodTags.any { it in preferredMoods }) score += 45
             if (track.id in favoriteIds) score += 20
@@ -78,7 +80,8 @@ object SmartMixEngine {
     fun buildSongRadio(
         seedTrack: Track,
         allTracks: List<Track>,
-        limit: Int = 25
+        limit: Int = 25,
+        dislikedIds: Set<Long> = emptySet()
     ): List<Track> {
         if (allTracks.isEmpty()) return listOf(seedTrack)
 
@@ -86,7 +89,7 @@ object SmartMixEngine {
         val seedGenre = seedTrack.genre?.trim()?.lowercase().orEmpty()
 
         val candidates = allTracks
-            .filter { it.id != seedTrack.id }
+            .filter { it.id != seedTrack.id && it.id !in dislikedIds }
             .map { candidate ->
                 var score = 0
                 if (candidate.artist.equals(seedTrack.artist, ignoreCase = true) &&

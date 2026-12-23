@@ -53,6 +53,7 @@ class KyoutifyPlaybackService : MediaLibraryService() {
     private var mediaLibrarySession: MediaLibrarySession? = null
     private lateinit var player: ExoPlayer
     private lateinit var mixerController: AudioMixerController
+    private lateinit var repository: com.example.data.repository.MusicLibraryRepository
 
     private var crossfadeWatcherJob: Job? = null
     private var isCrossfading = false
@@ -61,12 +62,13 @@ class KyoutifyPlaybackService : MediaLibraryService() {
     private val cmdToggleFavorite = SessionCommand(ACTION_TOGGLE_FAVORITE, Bundle.EMPTY)
     private val cmdCycleRepeat = SessionCommand(ACTION_CYCLE_REPEAT, Bundle.EMPTY)
     private val cmdToggleShuffle = SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY)
+    private val cmdCycleSleepTimer = SessionCommand(ACTION_CYCLE_SLEEP_TIMER, Bundle.EMPTY)
 
     override fun onCreate() {
         super.onCreate()
         val container = (application as KyoutifyApplication).container
         mixerController = container.audioMixerController
-        val repository = container.musicRepository
+        repository = container.musicRepository
 
         ensureFocusNotificationChannel()
 
@@ -220,6 +222,7 @@ class KyoutifyPlaybackService : MediaLibraryService() {
                 .add(cmdToggleFavorite)
                 .add(cmdCycleRepeat)
                 .add(cmdToggleShuffle)
+                .add(cmdCycleSleepTimer)
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -318,6 +321,10 @@ class KyoutifyPlaybackService : MediaLibraryService() {
                     refreshMediaButtonPreferences()
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
+                ACTION_CYCLE_SLEEP_TIMER -> {
+                    (application as? KyoutifyApplication)?.container?.playbackController?.cycleSleepTimer()
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
             }
             return super.onCustomCommand(session, controller, customCommand, args)
         }
@@ -348,8 +355,14 @@ class KyoutifyPlaybackService : MediaLibraryService() {
             .setSlots(CommandButton.SLOT_OVERFLOW)
             .build()
 
+        val sleepTimerButton = CommandButton.Builder(CommandButton.ICON_MINUS_CIRCLE_UNFILLED)
+            .setDisplayName("Pengatur Waktu Tidur")
+            .setSessionCommand(cmdCycleSleepTimer)
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .build()
+
         if (isOnline) {
-            return ImmutableList.of(repeatButton, shuffleButton)
+            return ImmutableList.of(repeatButton, shuffleButton, sleepTimerButton)
         }
 
         val favoriteButton = CommandButton.Builder(
@@ -360,7 +373,7 @@ class KyoutifyPlaybackService : MediaLibraryService() {
             .setSlots(CommandButton.SLOT_OVERFLOW)
             .build()
 
-        return ImmutableList.of(favoriteButton, repeatButton, shuffleButton)
+        return ImmutableList.of(favoriteButton, repeatButton, shuffleButton, sleepTimerButton)
     }
 
     private fun refreshMediaButtonPreferences() {
@@ -381,6 +394,21 @@ class KyoutifyPlaybackService : MediaLibraryService() {
                 if (player.currentPosition > 3000L) player.seekTo(0L)
                 else if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem()
                 syncWidget()
+            }
+            KyoutifyWidgetProvider.ACTION_FAVORITE -> {
+                val currentItem = player.currentMediaItem
+                val isOnline = currentItem?.mediaMetadata?.extras?.getBoolean(EXTRA_IS_ONLINE, false) == true
+                val trackId = currentItem?.mediaId?.toLongOrNull()
+                if (!isOnline && trackId != null) {
+                    val isCurrentlyFav = trackId in currentFavoriteIds
+                    serviceScope.launch {
+                        runCatching { repository.toggleFavorite(trackId, isCurrentlyFav) }
+                    }
+                }
+                syncWidget()
+            }
+            KyoutifyWidgetProvider.ACTION_SLEEP_TIMER -> {
+                (application as? KyoutifyApplication)?.container?.playbackController?.cycleSleepTimer()
             }
             ACTION_UPDATE_FOCUS_NOTIFICATION -> {
                 val title = intent.getStringExtra(EXTRA_FOCUS_TITLE)
@@ -486,12 +514,18 @@ class KyoutifyPlaybackService : MediaLibraryService() {
         val title = item?.mediaMetadata?.title?.toString() ?: "Kyoutify"
         val artist = item?.mediaMetadata?.artist?.toString() ?: "Ketuk untuk memutar musik"
         val artUri = item?.mediaMetadata?.artworkUri?.toString()
+        val isOnline = item?.mediaMetadata?.extras?.getBoolean(EXTRA_IS_ONLINE, false) == true
+        val trackId = item?.mediaId?.toLongOrNull()
+        val isFavorite = !isOnline && trackId != null && trackId in currentFavoriteIds
         KyoutifyWidgetProvider.updateWidgetState(
             context = this,
             title = title,
             artist = artist,
             isPlaying = player.isPlaying,
-            artworkUri = artUri
+            artworkUri = artUri,
+            isFavorite = isFavorite,
+            positionMs = player.currentPosition,
+            durationMs = player.duration
         )
     }
 
@@ -528,6 +562,7 @@ class KyoutifyPlaybackService : MediaLibraryService() {
         const val ACTION_TOGGLE_FAVORITE = "com.example.kyoutify.ACTION_TOGGLE_FAVORITE"
         const val ACTION_CYCLE_REPEAT = "com.example.kyoutify.ACTION_CYCLE_REPEAT"
         const val ACTION_TOGGLE_SHUFFLE = "com.example.kyoutify.ACTION_TOGGLE_SHUFFLE"
+        const val ACTION_CYCLE_SLEEP_TIMER = "com.example.kyoutify.ACTION_CYCLE_SLEEP_TIMER"
 
         const val ACTION_UPDATE_FOCUS_NOTIFICATION = "com.example.kyoutify.UPDATE_FOCUS_NOTIFICATION"
         const val EXTRA_FOCUS_ACTIVE = "extra_focus_active"

@@ -556,6 +556,17 @@ class PlaybackController(
         }
     }
 
+    /** Siklus cepat untuk widget / tombol headset: mati → 30 menit → 60 menit → mati. */
+    fun cycleSleepTimer() {
+        val remaining = _uiState.value.sleepTimerRemainingMs
+        when {
+            _uiState.value.sleepAtTrackEnd -> setSleepTimer(null)
+            remaining == null -> setSleepTimer(30)
+            remaining <= 31 * 60_000L -> setSleepTimer(60)
+            else -> setSleepTimer(null)
+        }
+    }
+
     /** Menghentikan pemutaran otomatis setelah lagu yang sedang berjalan selesai. */
     fun setSleepTimerUntilTrackEnd() {
         setSleepTimer(null)

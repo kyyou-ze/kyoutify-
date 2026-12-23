@@ -63,6 +63,7 @@ class MixerPreferencesDataStore(private val context: Context) {
         val VINYL_WARMTH_AMOUNT = floatPreferencesKey("vinyl_warmth_amount")
         val SKIPPED_UPDATE_TAG = stringPreferencesKey("skipped_update_tag")
         val CUSTOM_UPDATE_SOURCE = stringPreferencesKey("custom_update_source")
+        val DISLIKED_TRACK_IDS = stringPreferencesKey("disliked_track_ids")
     }
 
     val mixerSettingsFlow: Flow<AudioMixerState> = context.mixerDataStore.data.map { prefs ->
@@ -184,5 +185,32 @@ class MixerPreferencesDataStore(private val context: Context) {
         context.mixerDataStore.edit { prefs ->
             prefs[Keys.CUSTOM_UPDATE_SOURCE] = source.trim()
         }
+    }
+
+    /** Lagu yang ditandai "Jangan rekomendasikan" agar tidak muncul di Daylist & Song Radio. */
+    val dislikedTrackIdsFlow: Flow<Set<Long>> = context.mixerDataStore.data.map { prefs ->
+        prefs[Keys.DISLIKED_TRACK_IDS].orEmpty()
+            .split(',')
+            .mapNotNull { it.trim().toLongOrNull() }
+            .toSet()
+    }
+
+    /** Mengembalikan true jika lagu kini ditandai tidak direkomendasikan. */
+    suspend fun toggleDislikedTrack(trackId: Long): Boolean {
+        var nowDisliked = false
+        context.mixerDataStore.edit { prefs ->
+            val current = prefs[Keys.DISLIKED_TRACK_IDS].orEmpty()
+                .split(',')
+                .mapNotNull { it.trim().toLongOrNull() }
+                .toMutableSet()
+            if (current.remove(trackId)) {
+                nowDisliked = false
+            } else {
+                current.add(trackId)
+                nowDisliked = true
+            }
+            prefs[Keys.DISLIKED_TRACK_IDS] = current.joinToString(",")
+        }
+        return nowDisliked
     }
 }
