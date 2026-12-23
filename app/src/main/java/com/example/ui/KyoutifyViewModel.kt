@@ -1,6 +1,10 @@
 package com.example.ui
 
 import android.app.Activity
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -52,6 +56,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
@@ -62,6 +67,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.awaitClose
 
 enum class LibraryFilter(val label: String) {
     ALL("Semua"),
@@ -102,6 +108,32 @@ class KyoutifyViewModel(
     private val onlineRepository = OnlineMusicRepository
     private val googleAuth = container.googleSignInManager
     private val firestoreProfile = container.firestoreProfileRepository
+
+    /** Status koneksi real-time untuk mode offline & pesan katalog online. */
+    val isOnline: StateFlow<Boolean> = callbackFlow {
+        val manager = container.appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (manager == null) {
+            trySend(true)
+            awaitClose { }
+            return@callbackFlow
+        }
+        fun hasNetwork(): Boolean {
+            val active = manager.activeNetwork ?: return false
+            val caps = manager.getNetworkCapabilities(active) ?: return false
+            return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+        trySend(hasNetwork())
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { trySend(true) }
+            override fun onLost(network: Network) { trySend(hasNetwork()) }
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                trySend(hasNetwork())
+            }
+        }
+        manager.registerDefaultNetworkCallback(callback)
+        awaitClose { runCatching { manager.unregisterNetworkCallback(callback) } }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -525,6 +557,7 @@ class KyoutifyViewModel(
     fun cycleRepeatMode() = playback.cycleRepeatMode()
     fun jumpToQueueIndex(index: Int) = playback.jumpToQueueIndex(index)
     fun setSleepTimer(minutes: Int?) = playback.setSleepTimer(minutes)
+    fun setSleepTimerUntilTrackEnd() = playback.setSleepTimerUntilTrackEnd()
 
     // Pomodoro Focus Timer
     fun startPomodoro(focusMin: Int, breakMin: Int) = playback.startPomodoro(focusMin, breakMin)

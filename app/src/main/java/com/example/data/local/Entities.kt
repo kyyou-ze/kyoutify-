@@ -133,3 +133,15 @@ data class MonthlyPlayStatsEntity(
     val playCount: Int = 0,
     val totalListenMs: Long = 0L
 )
+
+/** Snapshot tunggal antrean pemutaran agar queue & posisi bisa dipulihkan setelah restart. */
+@Entity(tableName = "playback_queue")
+data class PlaybackQueueEntity(
+    @PrimaryKey val singletonId: Int = 1,
+    val contentUrisCsv: String,
+    val currentIndex: Int,
+    val positionMs: Long,
+    val shuffleEnabled: Boolean,
+    val repeatMode: Int,
+    val updatedAt: Long = System.currentTimeMillis()
+)

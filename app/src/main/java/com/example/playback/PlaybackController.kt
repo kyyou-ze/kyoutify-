@@ -11,6 +11,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.R
 import com.example.data.repository.MusicLibraryRepository
+import com.example.data.repository.PlaybackQueueSnapshot
 import com.example.model.Track
 import com.example.model.formatDuration
 import com.google.common.util.concurrent.ListenableFuture
@@ -50,6 +51,7 @@ data class PlaybackUiState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val sleepTimerRemainingMs: Long? = null,
+    val sleepAtTrackEnd: Boolean = false,
     val isWindDownActive: Boolean = false,
     val resumedFromBookmarkMs: Long? = null,
     val abLoopStartMs: Long? = null,
@@ -73,6 +75,7 @@ class PlaybackController(
     private var activeQueue: List<Track> = emptyList()
     private var positionTickerJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var stopAtTrackEnd = false
     private var pomodoroJob: Job? = null
     private var lastRecordedTrackId: Long? = null
     private var statsAccMs: Long = 0L
@@ -87,6 +90,7 @@ class PlaybackController(
                 }
             } else {
                 saveBookmarkSnapshotIfNeeded()
+                persistQueueSnapshot()
             }
             syncStateFromPlayer()
             if (isPlaying) startPositionTicker() else stopPositionTicker()
@@ -102,11 +106,18 @@ class PlaybackController(
             syncStateFromPlayer()
             if (!isSameTrackPlaylistEdit) {
                 onCurrentTrackChanged()
+                persistQueueSnapshot(0L)
+                if (stopAtTrackEnd && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    finishTrackEndSleep()
+                }
             }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             syncStateFromPlayer()
+            if (stopAtTrackEnd && playbackState == Player.STATE_ENDED) {
+                finishTrackEndSleep()
+            }
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -133,11 +144,48 @@ class PlaybackController(
                 controller.addListener(playerListener)
                 syncStateFromPlayer()
                 if (controller.isPlaying) startPositionTicker()
+                restoreLastQueueIfNeeded(controller)
             }
         }, ContextCompat.getMainExecutor(context))
     }
 
+    /** Memulihkan antrean lokal terakhir tanpa memaksa audio langsung berputar. */
+    private fun restoreLastQueueIfNeeded(controller: MediaController) {
+        if (activeQueue.isNotEmpty() || controller.mediaItemCount > 0) return
+        scope.launch {
+            val snapshot = repository.loadPlaybackQueueSnapshot() ?: return@launch
+            val tracks = repository.resolveTracksByContentUris(snapshot.contentUris)
+            if (tracks.isEmpty() || mediaController == null || activeQueue.isNotEmpty()) return@launch
+            val safeIndex = snapshot.currentIndex.coerceIn(0, tracks.lastIndex)
+            activeQueue = tracks
+            controller.setMediaItems(
+                tracks.map { it.toMediaItem() },
+                safeIndex,
+                snapshot.positionMs.coerceAtLeast(0L)
+            )
+            controller.shuffleModeEnabled = snapshot.shuffleEnabled
+            controller.repeatMode = snapshot.repeatMode
+            controller.prepare()
+            syncStateFromPlayer()
+        }
+    }
+
+    private fun persistQueueSnapshot(positionMsOverride: Long? = null) {
+        val controller = mediaController ?: return
+        val queue = activeQueue
+        if (queue.isEmpty() || queue.any { it.isOnline || it.contentUri.isBlank() }) return
+        val snapshot = PlaybackQueueSnapshot(
+            contentUris = queue.map { it.contentUri },
+            currentIndex = controller.currentMediaItemIndex.coerceIn(0, queue.lastIndex),
+            positionMs = positionMsOverride ?: controller.currentPosition.coerceAtLeast(0L),
+            shuffleEnabled = controller.shuffleModeEnabled,
+            repeatMode = controller.repeatMode
+        )
+        scope.launch { repository.savePlaybackQueueSnapshot(snapshot) }
+    }
+
     fun disconnect() {
+        persistQueueSnapshot()
         stopPositionTicker()
         mediaController?.removeListener(playerListener)
         mediaController = null
@@ -195,6 +243,7 @@ class PlaybackController(
             )
             syncStateFromPlayer()
             onCurrentTrackChanged()
+            persistQueueSnapshot(startPos)
         }
     }
 
@@ -236,6 +285,7 @@ class PlaybackController(
         activeQueue = updatedQueue
         controller.addMediaItem(insertIndex, track.toMediaItem())
         syncStateFromPlayer()
+        persistQueueSnapshot()
     }
 
     /**
@@ -287,6 +337,7 @@ class PlaybackController(
         activeQueue = mutable
         controller.moveMediaItem(fromIndex, toIndex)
         syncStateFromPlayer()
+        persistQueueSnapshot()
     }
 
     fun removeFromQueue(index: Int) {
@@ -297,6 +348,7 @@ class PlaybackController(
         activeQueue = mutable
         controller.removeMediaItem(index)
         syncStateFromPlayer()
+        persistQueueSnapshot()
     }
 
     fun togglePlayPause() {
@@ -428,16 +480,19 @@ class PlaybackController(
             saveBookmarkSnapshotIfNeeded()
             controller.seekTo(index, 0L)
             controller.play()
+            persistQueueSnapshot(0L)
         }
     }
 
     fun setSleepTimer(minutes: Int?) {
         sleepTimerJob?.cancel()
+        stopAtTrackEnd = false
         mixerController.dspProcessor.masterFadeGain = 1.0f
         mixerController.dspProcessor.windDownAmount = 0.0f
         if (minutes == null || minutes <= 0) {
             _uiState.value = _uiState.value.copy(
                 sleepTimerRemainingMs = null,
+                sleepAtTrackEnd = false,
                 isWindDownActive = false
             )
             if (!_uiState.value.pomodoro.isActive) {
@@ -450,6 +505,7 @@ class PlaybackController(
         val windDownWindowMs = if (windDownEnabled) minOf(60_000L, totalMs / 2L) else 10_000L
         _uiState.value = _uiState.value.copy(
             sleepTimerRemainingMs = totalMs,
+            sleepAtTrackEnd = false,
             isWindDownActive = false
         )
         sleepTimerJob = scope.launch {
@@ -485,6 +541,7 @@ class PlaybackController(
             }
             if (isActive) {
                 saveBookmarkSnapshotIfNeeded()
+                persistQueueSnapshot()
                 mediaController?.pause()
                 mixerController.dspProcessor.masterFadeGain = 1.0f
                 mixerController.dspProcessor.windDownAmount = 0.0f
@@ -496,6 +553,30 @@ class PlaybackController(
                     KyoutifyPlaybackService.updateFocusNotification(context, false, "", "")
                 }
             }
+        }
+    }
+
+    /** Menghentikan pemutaran otomatis setelah lagu yang sedang berjalan selesai. */
+    fun setSleepTimerUntilTrackEnd() {
+        setSleepTimer(null)
+        stopAtTrackEnd = true
+        _uiState.value = _uiState.value.copy(sleepAtTrackEnd = true)
+    }
+
+    private fun finishTrackEndSleep() {
+        if (!stopAtTrackEnd) return
+        stopAtTrackEnd = false
+        saveBookmarkSnapshotIfNeeded()
+        persistQueueSnapshot()
+        mediaController?.pause()
+        mixerController.dspProcessor.masterFadeGain = 1.0f
+        mixerController.dspProcessor.windDownAmount = 0.0f
+        _uiState.value = _uiState.value.copy(
+            sleepAtTrackEnd = false,
+            isWindDownActive = false
+        )
+        if (!_uiState.value.pomodoro.isActive) {
+            KyoutifyPlaybackService.updateFocusNotification(context, false, "", "")
         }
     }
 
@@ -679,6 +760,7 @@ class PlaybackController(
                         }
                         if (bookmarkAccMs >= 5000L) {
                             bookmarkAccMs = 0L
+                            persistQueueSnapshot(pos)
                             if (currentTrack != null && !currentTrack.isOnline &&
                                 currentTrack.isLongFormAudio
                             ) {

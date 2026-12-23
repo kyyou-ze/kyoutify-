@@ -8,10 +8,12 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import com.example.data.local.DeviceAudioProfileEntity
 import com.example.data.local.FavoriteTrackEntity
 import com.example.data.local.ImportedTrackEntity
 import com.example.data.local.KyoutifyDao
 import com.example.data.local.MonthlyPlayStatsEntity
+import com.example.data.local.PlaybackQueueEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistTrackCrossRef
 import com.example.data.local.TrackAudioInfoEntity
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -53,7 +56,8 @@ data class BackupPlaylist(
 @Serializable
 data class BackupLyric(
     val trackContentUri: String,
-    val rawLrc: String
+    val rawLrc: String,
+    val syncOffsetMs: Long = 0L
 )
 
 @Serializable
@@ -61,17 +65,90 @@ data class BackupMetadataOverride(
     val trackContentUri: String,
     val title: String,
     val artist: String,
-    val album: String
+    val album: String,
+    val customArtworkUri: String? = null
+)
+
+@Serializable
+data class BackupMoodTag(
+    val trackContentUri: String,
+    val moodTag: String,
+    val addedAt: Long = 0L
+)
+
+@Serializable
+data class BackupBookmark(
+    val trackContentUri: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAt: Long = 0L
+)
+
+@Serializable
+data class BackupPlayStat(
+    val trackContentUri: String,
+    val playCount: Int,
+    val totalListenMs: Long,
+    val lastPlayedAt: Long
+)
+
+@Serializable
+data class BackupMonthlyPlayStat(
+    val trackContentUri: String,
+    val yearMonth: String,
+    val playCount: Int,
+    val totalListenMs: Long
+)
+
+@Serializable
+data class BackupAudioInfo(
+    val trackContentUri: String,
+    val formatLabel: String,
+    val sampleRateHz: Int,
+    val bitrateKbps: Int,
+    val bitDepth: Int,
+    val isHiRes: Boolean,
+    val genre: String? = null,
+    val replayGainDb: Float? = null,
+    val inspectedAt: Long = 0L
+)
+
+@Serializable
+data class BackupDeviceAudioProfile(
+    val outputType: String,
+    val eqEnabled: Boolean,
+    val presetName: String,
+    val bandLevelsCsv: String,
+    val stereoBalance: Float,
+    val isMono: Boolean,
+    val preampDb: Float,
+    val bassBoostStrength: Int,
+    val virtualizerStrength: Int,
+    val autoLevelEnabled: Boolean
 )
 
 @Serializable
 data class KyoutifyBackupPayload(
-    val version: Int = 1,
+    val version: Int = 2,
     val exportedAt: Long = System.currentTimeMillis(),
     val playlists: List<BackupPlaylist> = emptyList(),
     val favoriteContentUris: List<String> = emptyList(),
     val lyrics: List<BackupLyric> = emptyList(),
-    val metadataOverrides: List<BackupMetadataOverride> = emptyList()
+    val metadataOverrides: List<BackupMetadataOverride> = emptyList(),
+    val moodTags: List<BackupMoodTag> = emptyList(),
+    val bookmarks: List<BackupBookmark> = emptyList(),
+    val playStats: List<BackupPlayStat> = emptyList(),
+    val monthlyPlayStats: List<BackupMonthlyPlayStat> = emptyList(),
+    val audioInfos: List<BackupAudioInfo> = emptyList(),
+    val deviceAudioProfiles: List<BackupDeviceAudioProfile> = emptyList()
+)
+
+data class PlaybackQueueSnapshot(
+    val contentUris: List<String>,
+    val currentIndex: Int,
+    val positionMs: Long,
+    val shuffleEnabled: Boolean,
+    val repeatMode: Int
 )
 
 data class ListeningStatsSummary(
@@ -925,7 +1002,7 @@ class MusicLibraryRepository(
         }.getOrNull()
     }
 
-    // JSON Backup & Restore
+    // JSON Backup & Restore (v2: playlist, favorit, lirik, metadata, mood, bookmark, statistik, info audio & profil EQ)
     suspend fun exportBackupToUri(uri: Uri, currentTracks: List<Track>): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val uriById = currentTracks.associate { it.id to it.contentUri }
@@ -933,12 +1010,38 @@ class MusicLibraryRepository(
             val crossRefs = dao.getAllPlaylistTracksSnapshot().groupBy { it.playlistId }
             val favs = dao.getFavoriteIdsSnapshot().mapNotNull { uriById[it] }
             val lyrics = dao.getAllLyricsSnapshot().mapNotNull { l ->
-                uriById[l.trackId]?.let { contentUri -> BackupLyric(contentUri, l.rawLrc) }
+                uriById[l.trackId]?.let { BackupLyric(it, l.rawLrc, l.syncOffsetMs) }
             }
             val overrides = dao.getAllMetadataOverridesSnapshot().mapNotNull { ov ->
-                uriById[ov.trackId]?.let { contentUri ->
-                    BackupMetadataOverride(contentUri, ov.customTitle, ov.customArtist, ov.customAlbum)
+                uriById[ov.trackId]?.let {
+                    BackupMetadataOverride(it, ov.customTitle, ov.customArtist, ov.customAlbum, ov.customArtworkUri)
                 }
+            }
+            val moodTags = dao.getAllMoodTagsSnapshot().mapNotNull { tag ->
+                uriById[tag.trackId]?.let { BackupMoodTag(it, tag.moodTag, tag.addedAt) }
+            }
+            val bookmarks = dao.getAllBookmarksSnapshot().mapNotNull { bm ->
+                uriById[bm.trackId]?.let { BackupBookmark(it, bm.positionMs, bm.durationMs, bm.updatedAt) }
+            }
+            val playStats = dao.getAllPlayStatsSnapshot().mapNotNull { st ->
+                uriById[st.trackId]?.let { BackupPlayStat(it, st.playCount, st.totalListenMs, st.lastPlayedAt) }
+            }
+            val monthlyStats = dao.getAllMonthlyPlayStatsSnapshot().mapNotNull { st ->
+                uriById[st.trackId]?.let { BackupMonthlyPlayStat(it, st.yearMonth, st.playCount, st.totalListenMs) }
+            }
+            val audioInfos = dao.getAllAudioInfoSnapshot().mapNotNull { info ->
+                uriById[info.trackId]?.let {
+                    BackupAudioInfo(
+                        it, info.formatLabel, info.sampleRateHz, info.bitrateKbps, info.bitDepth,
+                        info.isHiRes, info.genre, info.replayGainDb, info.inspectedAt
+                    )
+                }
+            }
+            val deviceProfiles = dao.getAllDeviceProfilesSnapshot().map { p ->
+                BackupDeviceAudioProfile(
+                    p.outputType, p.eqEnabled, p.presetName, p.bandLevelsCsv, p.stereoBalance,
+                    p.isMono, p.preampDb, p.bassBoostStrength, p.virtualizerStrength, p.autoLevelEnabled
+                )
             }
 
             val payload = KyoutifyBackupPayload(
@@ -951,21 +1054,28 @@ class MusicLibraryRepository(
                 },
                 favoriteContentUris = favs,
                 lyrics = lyrics,
-                metadataOverrides = overrides
+                metadataOverrides = overrides,
+                moodTags = moodTags,
+                bookmarks = bookmarks,
+                playStats = playStats,
+                monthlyPlayStats = monthlyStats,
+                audioInfos = audioInfos,
+                deviceAudioProfiles = deviceProfiles
             )
             val jsonString = json.encodeToString(payload)
-            context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { writer ->
-                writer.write(jsonString)
-            }
+            val outputStream = context.contentResolver.openOutputStream(uri)
+                ?: return@runCatching false
+            outputStream.bufferedWriter().use { writer -> writer.write(jsonString) }
             true
         }.getOrDefault(false)
     }
 
+    /** Mengembalikan jumlah item yang dipulihkan, atau -1 jika file tidak valid / gagal dibaca. */
     suspend fun importBackupFromUri(uri: Uri, currentTracks: List<Track>): Int = withContext(Dispatchers.IO) {
         runCatching {
             val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
                 it.readText()
-            } ?: return@withContext 0
+            } ?: return@withContext -1
             val payload = json.decodeFromString<KyoutifyBackupPayload>(text)
             val idByUri = currentTracks.associate { it.contentUri to it.id }
 
@@ -987,7 +1097,7 @@ class MusicLibraryRepository(
             }
             payload.lyrics.forEach { bl ->
                 idByUri[bl.trackContentUri]?.let { trackId ->
-                    dao.saveLyrics(TrackLyricsEntity(trackId, bl.rawLrc))
+                    dao.saveLyrics(TrackLyricsEntity(trackId, bl.rawLrc, bl.syncOffsetMs))
                     restoredItems++
                 }
             }
@@ -998,14 +1108,96 @@ class MusicLibraryRepository(
                             trackId = trackId,
                             customTitle = ov.title,
                             customArtist = ov.artist,
-                            customAlbum = ov.album
+                            customAlbum = ov.album,
+                            customArtworkUri = ov.customArtworkUri
                         )
                     )
                     restoredItems++
                 }
             }
+            payload.moodTags.forEach { tag ->
+                idByUri[tag.trackContentUri]?.let { trackId ->
+                    dao.addMoodTag(TrackMoodTagEntity(trackId, tag.moodTag, tag.addedAt))
+                    restoredItems++
+                }
+            }
+            payload.bookmarks.forEach { bm ->
+                idByUri[bm.trackContentUri]?.let { trackId ->
+                    dao.upsertBookmark(TrackBookmarkEntity(trackId, bm.positionMs, bm.durationMs, bm.updatedAt))
+                    restoredItems++
+                }
+            }
+            payload.playStats.forEach { st ->
+                idByUri[st.trackContentUri]?.let { trackId ->
+                    dao.upsertPlayStats(TrackPlayStatsEntity(trackId, st.playCount, st.totalListenMs, st.lastPlayedAt))
+                    restoredItems++
+                }
+            }
+            payload.monthlyPlayStats.forEach { st ->
+                idByUri[st.trackContentUri]?.let { trackId ->
+                    dao.upsertMonthlyStats(MonthlyPlayStatsEntity(st.yearMonth, trackId, st.playCount, st.totalListenMs))
+                    restoredItems++
+                }
+            }
+            payload.audioInfos.forEach { info ->
+                idByUri[info.trackContentUri]?.let { trackId ->
+                    dao.upsertAudioInfo(
+                        TrackAudioInfoEntity(
+                            trackId, info.formatLabel, info.sampleRateHz, info.bitrateKbps,
+                            info.bitDepth, info.isHiRes, info.genre, info.replayGainDb, info.inspectedAt
+                        )
+                    )
+                    restoredItems++
+                }
+            }
+            payload.deviceAudioProfiles.forEach { p ->
+                dao.saveDeviceProfile(
+                    DeviceAudioProfileEntity(
+                        p.outputType, p.eqEnabled, p.presetName, p.bandLevelsCsv, p.stereoBalance,
+                        p.isMono, p.preampDb, p.bassBoostStrength, p.virtualizerStrength, p.autoLevelEnabled
+                    )
+                )
+                restoredItems++
+            }
             restoredItems
-        }.getOrDefault(0)
+        }.getOrDefault(-1)
+    }
+
+    // Antrean pemutaran persisten
+    suspend fun savePlaybackQueueSnapshot(snapshot: PlaybackQueueSnapshot) {
+        runCatching {
+            dao.savePlaybackQueue(
+                PlaybackQueueEntity(
+                    contentUrisCsv = snapshot.contentUris.joinToString("\u001F"),
+                    currentIndex = snapshot.currentIndex,
+                    positionMs = snapshot.positionMs,
+                    shuffleEnabled = snapshot.shuffleEnabled,
+                    repeatMode = snapshot.repeatMode
+                )
+            )
+        }
+    }
+
+    suspend fun loadPlaybackQueueSnapshot(): PlaybackQueueSnapshot? = runCatching {
+        val entity = dao.getPlaybackQueue() ?: return@runCatching null
+        val uris = entity.contentUrisCsv.split("\u001F").filter { it.isNotBlank() }
+        if (uris.isEmpty()) null else PlaybackQueueSnapshot(
+            contentUris = uris,
+            currentIndex = entity.currentIndex,
+            positionMs = entity.positionMs,
+            shuffleEnabled = entity.shuffleEnabled,
+            repeatMode = entity.repeatMode
+        )
+    }.getOrNull()
+
+    suspend fun resolveTracksByContentUris(uris: List<String>): List<Track> {
+        if (uris.isEmpty()) return emptyList()
+        val byUri = allTracks.first().associateBy { it.contentUri }
+        return uris.mapNotNull { byUri[it] }.distinctBy { it.id }
+    }
+
+    suspend fun clearPlaybackQueueSnapshot() {
+        runCatching { dao.clearPlaybackQueue() }
     }
 
     private fun currentYearMonthKey(): String {

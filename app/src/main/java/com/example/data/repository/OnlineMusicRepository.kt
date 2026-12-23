@@ -71,15 +71,34 @@ object OnlineMusicRepository {
         "https://invidious.f5.si"
     )
 
-    /** Stream yt yang sudah berhasil di-resolve, dipakai ulang agar Next/play tanpa delay. */
-    private val resolvedStreamCache = java.util.concurrent.ConcurrentHashMap<String, OnlineTrack>()
+    /** Stream yt yang sudah berhasil di-resolve, dibatasi LRU agar memori tidak tumbuh tanpa batas. */
+    private const val MAX_RESOLVED_STREAM_CACHE = 128
+    private val resolvedStreamCache = object : LinkedHashMap<String, OnlineTrack>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, OnlineTrack>?): Boolean {
+            return size > MAX_RESOLVED_STREAM_CACHE
+        }
+    }
 
+    /** Skor keandalan mirror publik; mirror yang sering gagal otomatis turun prioritasnya. */
+    private val instanceHealth = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    private fun healthyInstances(candidates: List<String>): List<String> =
+        candidates.sortedByDescending { instanceHealth[it] ?: 100 }
+
+    private fun reportInstance(base: String, ok: Boolean) {
+        val current = instanceHealth[base] ?: 100
+        val next = (if (ok) current + 20 else current - 25).coerceIn(0, 100)
+        instanceHealth[base] = next
+    }
+
+    @Synchronized
     private fun cacheResolvedStream(track: OnlineTrack) {
         if (track.identifier.startsWith("yt:") && !track.streamUrl.isNullOrBlank()) {
             resolvedStreamCache[track.identifier] = track
         }
     }
 
+    @Synchronized
     private fun cachedResolvedStream(track: OnlineTrack): OnlineTrack? {
         val cached = resolvedStreamCache[track.identifier]?.takeIf { it.isPlayable } ?: return null
         return cached.copy(
@@ -483,10 +502,11 @@ object OnlineMusicRepository {
         val filters = if (includeAllFilter) listOf("music_songs", "all") else listOf("music_songs")
         val collected = mutableListOf<OnlineTrack>()
         for (filter in filters) {
-            for (base in PIPED_INSTANCES) {
+            for (base in healthyInstances(PIPED_INSTANCES)) {
                 val url = "$base/search?q=${enc(query)}&filter=$filter"
                 val body = httpGetString(url, connectMs = 3500, readMs = 5000)
                 val parsed = parsePipedSearchJson(body)
+                reportInstance(base, parsed.isNotEmpty())
                 if (parsed.isNotEmpty()) {
                     collected.addAll(parsed)
                     break
@@ -540,10 +560,11 @@ object OnlineMusicRepository {
     }
 
     private fun searchInvidiousCatalog(query: String): List<OnlineTrack> {
-        for (base in INVIDIOUS_INSTANCES) {
+        for (base in healthyInstances(INVIDIOUS_INSTANCES)) {
             val url = "$base/api/v1/search?q=${enc(query)}&type=video"
             val body = httpGetString(url, connectMs = 3500, readMs = 5000)
             val parsed = parseInvidiousSearchJson(body)
+            reportInstance(base, parsed.isNotEmpty())
             if (parsed.isNotEmpty()) return parsed
         }
         return emptyList()
@@ -669,11 +690,12 @@ object OnlineMusicRepository {
                 if (probeAudioStreamUrl(url)) verifiedChannel.trySend(candidate)
             }
 
-            // 3. Piped mirrors secara paralel
-            PIPED_INSTANCES.forEach { base ->
+            // 3. Piped mirrors secara paralel (diurutkan berdasarkan skor keandalan)
+            healthyInstances(PIPED_INSTANCES).forEach { base ->
                 jobs += launch {
                     val raw = httpGetString("$base/streams/${enc(videoId)}", connectMs = 2600, readMs = 4000)
-                        ?: return@launch
+                        ?: run { reportInstance(base, false); return@launch }
+                    reportInstance(base, true)
                     val candidate = parsePipedStreamResponse(raw, track) ?: return@launch
                     unverifiedBackup.compareAndSet(null, candidate)
                     val url = candidate.streamUrl ?: return@launch
@@ -684,10 +706,11 @@ object OnlineMusicRepository {
             }
 
             // 4. Invidious mirrors secara paralel (dukung proxy local=true maupun URL langsung jika proxy diblokir)
-            INVIDIOUS_INSTANCES.forEach { base ->
+            healthyInstances(INVIDIOUS_INSTANCES).forEach { base ->
                 jobs += launch {
                     val raw = httpGetString("$base/api/v1/videos/${enc(videoId)}", connectMs = 2600, readMs = 4000)
-                        ?: return@launch
+                        ?: run { reportInstance(base, false); return@launch }
+                    reportInstance(base, true)
                     val proxyCandidate = parseInvidiousStreamResponse(raw, base, videoId, track)
                     if (proxyCandidate != null) {
                         unverifiedBackup.compareAndSet(null, proxyCandidate)

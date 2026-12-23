@@ -20,9 +20,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TrackBookmarkEntity::class,
         TrackMoodTagEntity::class,
         TrackAudioInfoEntity::class,
-        MonthlyPlayStatsEntity::class
+        MonthlyPlayStatsEntity::class,
+        PlaybackQueueEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class KyoutifyDatabase : RoomDatabase() {
@@ -132,13 +133,31 @@ abstract class KyoutifyDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS playback_queue (
+                        singletonId INTEGER NOT NULL PRIMARY KEY,
+                        contentUrisCsv TEXT NOT NULL,
+                        currentIndex INTEGER NOT NULL,
+                        positionMs INTEGER NOT NULL,
+                        shuffleEnabled INTEGER NOT NULL,
+                        repeatMode INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): KyoutifyDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     KyoutifyDatabase::class.java,
                     "kyoutify_db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

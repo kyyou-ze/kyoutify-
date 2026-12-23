@@ -51,7 +51,9 @@ import com.example.ui.theme.SplashBg
 import com.example.ui.theme.SplashGlow
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val SPLASH_FALLBACK_MS = 3_600L
 
@@ -118,10 +120,12 @@ fun KyoutifySplashOverlay(
     )
     val textAlpha = remember { Animatable(0f) }
     var finished by remember(visible) { mutableStateOf(false) }
+    var fallbackJob by remember { mutableStateOf<Job?>(null) }
 
     fun finish() {
         if (!finished) {
             finished = true
+            fallbackJob?.cancel()
             onFinished()
         }
     }
@@ -129,8 +133,10 @@ fun KyoutifySplashOverlay(
     LaunchedEffect(visible) {
         if (visible) {
             textAlpha.animateTo(1f, animationSpec = tween(520, easing = FastOutSlowInEasing))
-            delay(SPLASH_FALLBACK_MS)
-            finish()
+            fallbackJob = launch {
+                delay(SPLASH_FALLBACK_MS)
+                finish()
+            }
         } else {
             textAlpha.snapTo(0f)
         }

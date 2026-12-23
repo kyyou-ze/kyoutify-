@@ -155,6 +155,7 @@ fun NowPlayingScreen(
     onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
     onRemoveFromQueue: (Int) -> Unit = {},
     onSetSleepTimer: (Int?) -> Unit,
+    onSetSleepTimerUntilTrackEnd: () -> Unit = {},
     onToggleWindDown: (Boolean) -> Unit = {},
     onRestartFromBeginning: () -> Unit = {},
     onToggleManualBookmark: () -> Unit = {},
@@ -310,6 +311,14 @@ fun NowPlayingScreen(
                                 }
                             HorizontalDivider(color = SoftOutlineVariant)
                             DropdownMenuItem(
+                                text = { Text("Akhir lagu ini", color = TextPrimary) },
+                                onClick = {
+                                    showTimerMenu = false
+                                    onSetSleepTimerUntilTrackEnd()
+                                }
+                            )
+                            HorizontalDivider(color = SoftOutlineVariant)
+                            DropdownMenuItem(
                                 text = {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -443,6 +452,9 @@ fun NowPlayingScreen(
                             "Timer tidur: ${formatDuration(remaining)}"
                         }
                     )
+                }
+                if (playbackState.sleepAtTrackEnd) {
+                    StatusPillBadge(text = "Timer: akhir lagu ini")
                 }
                 if (playbackState.pomodoro.isActive) {
                     StatusPillBadge(

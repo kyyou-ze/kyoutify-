@@ -169,4 +169,33 @@ interface KyoutifyDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAudioInfo(info: TrackAudioInfoEntity)
+
+    // Snapshot penuh untuk backup & restore
+    @Query("SELECT * FROM track_mood_tags")
+    suspend fun getAllMoodTagsSnapshot(): List<TrackMoodTagEntity>
+
+    @Query("SELECT * FROM track_bookmarks")
+    suspend fun getAllBookmarksSnapshot(): List<TrackBookmarkEntity>
+
+    @Query("SELECT * FROM track_play_stats")
+    suspend fun getAllPlayStatsSnapshot(): List<TrackPlayStatsEntity>
+
+    @Query("SELECT * FROM monthly_play_stats")
+    suspend fun getAllMonthlyPlayStatsSnapshot(): List<MonthlyPlayStatsEntity>
+
+    @Query("SELECT * FROM track_audio_info")
+    suspend fun getAllAudioInfoSnapshot(): List<TrackAudioInfoEntity>
+
+    @Query("SELECT * FROM device_audio_profiles")
+    suspend fun getAllDeviceProfilesSnapshot(): List<DeviceAudioProfileEntity>
+
+    // Antrean pemutaran persisten
+    @Query("SELECT * FROM playback_queue WHERE singletonId = 1 LIMIT 1")
+    suspend fun getPlaybackQueue(): PlaybackQueueEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun savePlaybackQueue(entity: PlaybackQueueEntity)
+
+    @Query("DELETE FROM playback_queue")
+    suspend fun clearPlaybackQueue()
 }

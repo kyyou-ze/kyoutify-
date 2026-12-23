@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -54,6 +56,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -178,6 +181,7 @@ fun KyoutifyApp(
     val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
     val updateStatusMessage by viewModel.updateStatusMessage.collectAsStateWithLifecycle()
     val customUpdateSource by viewModel.customUpdateSource.collectAsStateWithLifecycle()
+    val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -191,6 +195,20 @@ fun KyoutifyApp(
                 PackageManager.PERMISSION_GRANTED
         )
     }
+    var audioPermissionPermanentlyDenied by remember { mutableStateOf(false) }
+    var showPermissionRationale by remember { mutableStateOf(false) }
+    var permissionRequestAttempted by remember { mutableStateOf(false) }
+
+    val openAppSettings = {
+        runCatching {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${context.packageName}")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -199,18 +217,62 @@ fun KyoutifyApp(
             ContextCompat.checkSelfPermission(context, audioPermission) ==
             PackageManager.PERMISSION_GRANTED
         if (hasAudioPermission) {
+            audioPermissionPermanentlyDenied = false
             viewModel.scanDeviceMusic()
+        } else {
+            val activity = context.findActivity()
+            audioPermissionPermanentlyDenied = activity != null &&
+                !activity.shouldShowRequestPermissionRationale(audioPermission)
         }
     }
 
-    val requestPermissionsFlow = {
+    val launchPermissionRequest = {
         val perms = buildList {
             add(audioPermission)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
         }.toTypedArray()
+        permissionRequestAttempted = true
         permissionLauncher.launch(perms)
+    }
+
+    val requestPermissionsFlow = {
+        if (audioPermissionPermanentlyDenied) {
+            openAppSettings()
+        } else {
+            val activity = context.findActivity()
+            if (activity?.shouldShowRequestPermissionRationale(audioPermission) == true) {
+                showPermissionRationale = true
+            } else {
+                launchPermissionRequest()
+            }
+        }
+    }
+
+    if (showPermissionRationale) {
+        AlertDialog(
+            onDismissRequest = { showPermissionRationale = false },
+            title = { Text("Izin akses musik") },
+            text = {
+                Text(
+                    "Kyoutify membutuhkan izin akses audio untuk memindai dan memutar lagu di perangkatmu. " +
+                        "Tanpa izin ini, hanya lagu yang diimpor manual yang bisa diputar."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showPermissionRationale = false
+                    launchPermissionRequest()
+                }) { Text("Berikan izin") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showPermissionRationale = false
+                    openAppSettings()
+                }) { Text("Pengaturan") }
+            }
+        )
     }
 
     var pendingDownloadTrack by remember { mutableStateOf<OnlineTrack?>(null) }
@@ -407,10 +469,10 @@ fun KyoutifyApp(
     }
 
     LaunchedEffect(Unit) {
-        if (viewModel.onlineTracks.value.isEmpty() && viewModel.onlineError.value == null) {
+        if (isOnline && viewModel.onlineTracks.value.isEmpty() && viewModel.onlineError.value == null) {
             viewModel.loadOnlineMusic()
         }
-        viewModel.checkForAppUpdates(manual = false)
+        if (isOnline) viewModel.checkForAppUpdates(manual = false)
     }
 
     LaunchedEffect(Unit) {
@@ -425,7 +487,7 @@ fun KyoutifyApp(
             delay(650L)
             if (!hasAudioPermission || !isScanning) {
                 startupStage = StartupStage.Ready
-                if (!hasAudioPermission) requestPermissionsFlow()
+                if (!hasAudioPermission && !permissionRequestAttempted) requestPermissionsFlow()
             }
         }
     }
@@ -435,7 +497,7 @@ fun KyoutifyApp(
             delay(8_000L)
             if (startupStage == StartupStage.Loading) {
                 startupStage = StartupStage.Ready
-                if (!hasAudioPermission) requestPermissionsFlow()
+                if (!hasAudioPermission && !permissionRequestAttempted) requestPermissionsFlow()
             }
         }
     }
@@ -616,6 +678,25 @@ fun KyoutifyApp(
                         .padding(innerPadding)
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
+                        AnimatedVisibility(
+                            visible = !isOnline && startupStage == StartupStage.Ready,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(SurfaceElevated.copy(alpha = 0.9f))
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "Mode offline · katalog online tidak tersedia, lagu lokal tetap bisa diputar",
+                                    color = TextPrimary,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+
                         val pendingUpdate = availableUpdate
                         AnimatedVisibility(
                             visible = pendingUpdate != null && !isUpdateBannerDismissed && startupStage == StartupStage.Ready,
@@ -1088,6 +1169,7 @@ fun KyoutifyApp(
                     onMoveQueueItem = viewModel::moveQueueItem,
                     onRemoveFromQueue = viewModel::removeFromQueue,
                     onSetSleepTimer = viewModel::setSleepTimer,
+                    onSetSleepTimerUntilTrackEnd = viewModel::setSleepTimerUntilTrackEnd,
                     onToggleWindDown = viewModel::setWindDownOnSleepTimer,
                     onRestartFromBeginning = viewModel::restartFromBeginning,
                     onToggleManualBookmark = viewModel::toggleManualBookmark,

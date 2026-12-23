@@ -13,6 +13,7 @@
 
     <!-- Optional auto-fetch for synced LRC lyrics and album artwork -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Background media playback & Spotify-style media notification -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
