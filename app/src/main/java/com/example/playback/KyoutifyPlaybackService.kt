@@ -21,8 +21,10 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibrarySession
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.example.KyoutifyApplication
@@ -31,6 +33,7 @@ import com.example.R
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -42,11 +45,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
-class KyoutifyPlaybackService : MediaSessionService() {
+class KyoutifyPlaybackService : MediaLibraryService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    private var mediaSession: MediaSession? = null
+    private var mediaLibrarySession: MediaLibrarySession? = null
     private lateinit var player: ExoPlayer
     private lateinit var mixerController: AudioMixerController
 
@@ -163,9 +166,8 @@ class KyoutifyPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        mediaSession = MediaSession.Builder(this, player)
+        mediaLibrarySession = MediaLibrarySession.Builder(this, player, KyoutifySessionCallback(container))
             .setSessionActivity(sessionActivityIntent)
-            .setCallback(KyoutifySessionCallback(container))
             .setMediaButtonPreferences(buildMediaButtonPreferences())
             .build()
 
@@ -197,14 +199,21 @@ class KyoutifyPlaybackService : MediaSessionService() {
         }
     }
 
+    private fun <T> serviceFuture(block: suspend () -> T): ListenableFuture<T> {
+        val future = SettableFuture.create<T>()
+        serviceScope.launch {
+            runCatching { block() }
+                .onSuccess { future.set(it) }
+                .onFailure { future.setException(it) }
+        }
+        return future
+    }
+
     private inner class KyoutifySessionCallback(
         private val container: com.example.AppContainer
-    ) : MediaSession.Callback {
+    ) : MediaLibrarySession.Callback {
 
-        override fun onConnect(
-            session: MediaSession,
-            controller: MediaSession.ControllerInfo
-        ): MediaSession.ConnectionResult {
+        private fun acceptedCommands(session: MediaSession): MediaSession.ConnectionResult {
             val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
                 .buildUpon()
                 .add(cmdToggleFavorite)
@@ -214,6 +223,70 @@ class KyoutifyPlaybackService : MediaSessionService() {
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
                 .build()
+        }
+
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): MediaSession.ConnectionResult = acceptedCommands(session)
+
+        override fun onConnect(
+            session: MediaLibrarySession,
+            controller: MediaSession.ControllerInfo
+        ): MediaSession.ConnectionResult = acceptedCommands(session)
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            controller: MediaSession.ControllerInfo,
+            params: androidx.media3.session.LibraryParams?
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            return Futures.immediateFuture(
+                LibraryResult.ofItem(KyoutifyMediaLibraryTree.rootItem(), params)
+            )
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            controller: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: androidx.media3.session.LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            return serviceFuture {
+                LibraryResult.ofItemList(
+                    KyoutifyMediaLibraryTree.children(parentId, page, pageSize, this@KyoutifyPlaybackService, container.musicRepository),
+                    params
+                )
+            }
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            controller: MediaSession.ControllerInfo,
+            mediaId: String
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            return serviceFuture {
+                val item = KyoutifyMediaLibraryTree.findItem(mediaId, this@KyoutifyPlaybackService, container.musicRepository)
+                if (item != null) LibraryResult.ofItem(item, null)
+                else LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+            }
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            controller: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: androidx.media3.session.LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            return serviceFuture {
+                LibraryResult.ofItemList(
+                    KyoutifyMediaLibraryTree.search(query, page, pageSize, this@KyoutifyPlaybackService, container.musicRepository),
+                    params
+                )
+            }
         }
 
         override fun onCustomCommand(
@@ -295,7 +368,7 @@ class KyoutifyPlaybackService : MediaSessionService() {
     }
 
     private fun refreshMediaButtonPreferences() {
-        mediaSession?.setMediaButtonPreferences(buildMediaButtonPreferences())
+        mediaLibrarySession?.setMediaButtonPreferences(buildMediaButtonPreferences())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -426,12 +499,12 @@ class KyoutifyPlaybackService : MediaSessionService() {
         )
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
-        return mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
+        return mediaLibrarySession
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val currentPlayer = mediaSession?.player
+        val currentPlayer = mediaLibrarySession?.player
         if (currentPlayer == null || !currentPlayer.playWhenReady || currentPlayer.mediaItemCount == 0) {
             stopSelf()
         }
@@ -440,10 +513,10 @@ class KyoutifyPlaybackService : MediaSessionService() {
     override fun onDestroy() {
         mixerController.release()
         serviceScope.cancel()
-        mediaSession?.run {
+        mediaLibrarySession?.run {
             player.release()
             release()
-            mediaSession = null
+            mediaLibrarySession = null
         }
         super.onDestroy()
     }
