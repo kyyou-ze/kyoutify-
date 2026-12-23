@@ -353,6 +353,10 @@ class AudioMixerController(
         it.copy(dynamicArtworkThemeEnabled = enabled)
     }
 
+    fun setAmoledDarkEnabled(enabled: Boolean) = updateState {
+        it.copy(amoledDarkEnabled = enabled)
+    }
+
     fun toggleFolderBlacklisted(folderName: String) = updateState { current ->
         val updated = current.blacklistedFolders.toMutableSet()
         if (!updated.add(folderName)) {

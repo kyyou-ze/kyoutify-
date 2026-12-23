@@ -111,7 +111,7 @@ fun KyoutifySplashOverlay(
     val composition by rememberLottieComposition(
         LottieCompositionSpec.RawRes(R.raw.kyoutify_splash)
     )
-    val animation by animateLottieCompositionAsState(
+    val animationState = animateLottieCompositionAsState(
         composition = composition,
         isPlaying = visible,
         iterations = 1
@@ -135,8 +135,8 @@ fun KyoutifySplashOverlay(
             textAlpha.snapTo(0f)
         }
     }
-    LaunchedEffect(visible, animation.isAtEnd) {
-        if (visible && animation.isAtEnd) finish()
+    LaunchedEffect(visible, animationState.isAtEnd) {
+        if (visible && animationState.isAtEnd) finish()
     }
 
     AnimatedVisibility(
@@ -158,7 +158,7 @@ fun KyoutifySplashOverlay(
             ) {
                 LottieAnimation(
                     composition = composition,
-                    progress = { animation.progress },
+                    progress = { animationState.progress },
                     modifier = Modifier.size(248.dp)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -200,7 +200,7 @@ fun KyoutifyLoadingOverlay(
     val composition by rememberLottieComposition(
         LottieCompositionSpec.RawRes(R.raw.kyoutify_loading_icon)
     )
-    val animation by animateLottieCompositionAsState(
+    val animationState = animateLottieCompositionAsState(
         composition = composition,
         isPlaying = visible,
         iterations = LottieConstants.IterateForever
@@ -231,7 +231,7 @@ fun KyoutifyLoadingOverlay(
                 } else {
                     LottieAnimation(
                         composition = composition,
-                        progress = { animation.progress },
+                        progress = { animationState.progress },
                         modifier = Modifier.size(96.dp)
                     )
                 }

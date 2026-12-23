@@ -50,6 +50,7 @@ class MixerPreferencesDataStore(private val context: Context) {
         val AMBIENT_VINYL = floatPreferencesKey("ambient_vinyl")
         val ACCENT_THEME = stringPreferencesKey("accent_theme")
         val DYNAMIC_ARTWORK_THEME = booleanPreferencesKey("dynamic_artwork_theme")
+        val AMOLED_DARK = booleanPreferencesKey("amoled_dark")
         val BLACKLISTED_FOLDERS = stringSetPreferencesKey("blacklisted_folders")
         val PROFILE_ALIAS = stringPreferencesKey("profile_alias")
         val PROFILE_BIO = stringPreferencesKey("profile_bio")
@@ -110,6 +111,7 @@ class MixerPreferencesDataStore(private val context: Context) {
             ambientVinylVolume = prefs[Keys.AMBIENT_VINYL] ?: 0f,
             accentTheme = theme,
             dynamicArtworkThemeEnabled = prefs[Keys.DYNAMIC_ARTWORK_THEME] ?: true,
+            amoledDarkEnabled = prefs[Keys.AMOLED_DARK] ?: false,
             blacklistedFolders = prefs[Keys.BLACKLISTED_FOLDERS] ?: emptySet(),
             profileAlias = prefs[Keys.PROFILE_ALIAS] ?: "",
             profileBio = prefs[Keys.PROFILE_BIO] ?: "Menikmati detail suara tanpa tergesa.",
@@ -146,6 +148,7 @@ class MixerPreferencesDataStore(private val context: Context) {
             prefs[Keys.AMBIENT_VINYL] = state.ambientVinylVolume
             prefs[Keys.ACCENT_THEME] = state.accentTheme.name
             prefs[Keys.DYNAMIC_ARTWORK_THEME] = state.dynamicArtworkThemeEnabled
+            prefs[Keys.AMOLED_DARK] = state.amoledDarkEnabled
             prefs[Keys.BLACKLISTED_FOLDERS] = state.blacklistedFolders
             prefs[Keys.PROFILE_ALIAS] = state.profileAlias
             prefs[Keys.PROFILE_BIO] = state.profileBio

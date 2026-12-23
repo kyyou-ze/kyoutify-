@@ -1113,6 +1113,7 @@ class KyoutifyViewModel(
     fun setAmbientVinylVolume(vol: Float) = mixer.setAmbientVinylVolume(vol)
     fun setAccentTheme(theme: KyoutifyAccentTheme) = mixer.setAccentTheme(theme)
     fun setDynamicArtworkThemeEnabled(enabled: Boolean) = mixer.setDynamicArtworkThemeEnabled(enabled)
+    fun setAmoledDarkEnabled(enabled: Boolean) = mixer.setAmoledDarkEnabled(enabled)
     fun toggleFolderBlacklisted(folderName: String) = mixer.toggleFolderBlacklisted(folderName)
     fun setFolderBlacklisted(folderName: String, blacklisted: Boolean) = mixer.setFolderBlacklisted(folderName, blacklisted)
     fun updateProfileIdentity(alias: String, bio: String) = mixer.updateProfileIdentity(alias, bio)

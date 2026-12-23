@@ -659,7 +659,9 @@ fun TrackTagEditorDialog(
 fun ThemeAndBackupSheet(
     currentTheme: KyoutifyAccentTheme,
     dynamicArtworkEnabled: Boolean,
+    amoledDarkEnabled: Boolean,
     onToggleDynamicArtwork: (Boolean) -> Unit,
+    onToggleAmoledDark: (Boolean) -> Unit,
     onSelectTheme: (KyoutifyAccentTheme) -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -726,6 +728,38 @@ fun ThemeAndBackupSheet(
                         checked = dynamicArtworkEnabled,
                         onCheckedChange = onToggleDynamicArtwork,
                         modifier = Modifier.testTag("dynamic_artwork_theme_switch")
+                    )
+                }
+            }
+
+            LiquidGlassCard(
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Mode AMOLED Hitam Pekat",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Latar benar-benar hitam untuk layar OLED",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = amoledDarkEnabled,
+                        onCheckedChange = onToggleAmoledDark,
+                        modifier = Modifier.testTag("amoled_dark_switch")
                     )
                 }
             }

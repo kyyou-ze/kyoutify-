@@ -7,8 +7,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.dp
+
+val LocalAmoledDark = staticCompositionLocalOf { false }
 
 val KyoutifyShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
@@ -23,6 +27,7 @@ fun KyoutifyTheme(
     accentTheme: KyoutifyAccentTheme = KyoutifyAccentTheme.SAGE,
     artworkUri: String? = null,
     dynamicArtworkEnabled: Boolean = true,
+    amoledDarkEnabled: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val targetPalette = rememberArtworkAccentPalette(
@@ -40,40 +45,48 @@ fun KyoutifyTheme(
     val secondaryContainer by animateColorAsState(targetPalette.secondaryContainer, animSpec, label = "theme_secondary_container")
     val tertiary by animateColorAsState(targetPalette.tertiary, animSpec, label = "theme_tertiary")
 
+    val background = if (amoledDarkEnabled) androidx.compose.ui.graphics.Color.Black else BgDeep
+    val surface = if (amoledDarkEnabled) androidx.compose.ui.graphics.Color(0xFF050505) else SurfaceBase
+    val surfaceVariant = if (amoledDarkEnabled) androidx.compose.ui.graphics.Color(0xFF101010) else SurfaceCard
+    val surfaceHigh = if (amoledDarkEnabled) androidx.compose.ui.graphics.Color(0xFF161616) else SurfaceElevated
+    val surfaceHighest = if (amoledDarkEnabled) androidx.compose.ui.graphics.Color(0xFF1D1D1D) else SurfaceHighest
+
     val colorScheme = darkColorScheme(
         primary = primary,
         onPrimary = onPrimary,
         primaryContainer = primaryContainer,
         onPrimaryContainer = onPrimaryContainer,
         secondary = secondary,
-        onSecondary = BgDeep,
+        onSecondary = background,
         secondaryContainer = secondaryContainer,
         onSecondaryContainer = TextPrimary,
         tertiary = tertiary,
         onTertiary = SlateOnTertiary,
         tertiaryContainer = SlateContainer,
         onTertiaryContainer = TextPrimary,
-        background = BgDeep,
+        background = background,
         onBackground = TextPrimary,
-        surface = SurfaceBase,
+        surface = surface,
         onSurface = TextPrimary,
-        surfaceVariant = SurfaceCard,
+        surfaceVariant = surfaceVariant,
         onSurfaceVariant = TextSecondary,
-        surfaceContainerLowest = BgDeep,
-        surfaceContainerLow = SurfaceBase,
-        surfaceContainer = SurfaceCard,
-        surfaceContainerHigh = SurfaceElevated,
-        surfaceContainerHighest = SurfaceHighest,
+        surfaceContainerLowest = background,
+        surfaceContainerLow = surface,
+        surfaceContainer = surfaceVariant,
+        surfaceContainerHigh = surfaceHigh,
+        surfaceContainerHighest = surfaceHighest,
         outline = SoftOutline,
         outlineVariant = SoftOutlineVariant,
         error = SoftCoralError,
-        onError = BgDeep
+        onError = background
     )
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = KyoutifyTypography,
-        shapes = KyoutifyShapes,
-        content = content
-    )
+    CompositionLocalProvider(LocalAmoledDark provides amoledDarkEnabled) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = KyoutifyTypography,
+            shapes = KyoutifyShapes,
+            content = content
+        )
+    }
 }

@@ -116,7 +116,6 @@ import com.example.ui.screens.OnlineMusicScreen
 import com.example.ui.screens.PlaylistDetailScreen
 import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.screens.ProfileScreen
-import com.example.ui.theme.BgDeep
 import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
@@ -474,7 +473,7 @@ fun KyoutifyApp(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(BgDeep)
+            .background(MaterialTheme.colorScheme.background)
     ) {
         LiquidGlassBackdrop()
         val useNavigationRail = maxWidth >= 680.dp
@@ -619,7 +618,7 @@ fun KyoutifyApp(
                     Column(modifier = Modifier.fillMaxSize()) {
                         val pendingUpdate = availableUpdate
                         AnimatedVisibility(
-                            visible = pendingUpdate != null && !isUpdateBannerDismissed && !showSplash,
+                            visible = pendingUpdate != null && !isUpdateBannerDismissed && startupStage == StartupStage.Ready,
                             enter = expandVertically() + fadeIn(),
                             exit = shrinkVertically() + fadeOut()
                         ) {
@@ -1242,7 +1241,9 @@ fun KyoutifyApp(
         ThemeAndBackupSheet(
             currentTheme = mixerState.accentTheme,
             dynamicArtworkEnabled = mixerState.dynamicArtworkThemeEnabled,
+            amoledDarkEnabled = mixerState.amoledDarkEnabled,
             onToggleDynamicArtwork = viewModel::setDynamicArtworkThemeEnabled,
+            onToggleAmoledDark = viewModel::setAmoledDarkEnabled,
             onSelectTheme = viewModel::setAccentTheme,
             onExportBackup = {
                 backupExportLauncher.launch("kyoutify_backup.json")

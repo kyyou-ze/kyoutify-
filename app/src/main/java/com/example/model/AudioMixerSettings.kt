@@ -120,6 +120,7 @@ data class AudioMixerState(
     val ambientVinylVolume: Float = 0f,
     val accentTheme: KyoutifyAccentTheme = KyoutifyAccentTheme.SAGE,
     val dynamicArtworkThemeEnabled: Boolean = true,
+    val amoledDarkEnabled: Boolean = false,
     val blacklistedFolders: Set<String> = emptySet(),
     val hardwareEqAvailable: Boolean = true,
     val profileAlias: String = "",

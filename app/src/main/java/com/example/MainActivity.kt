@@ -39,7 +39,8 @@ class MainActivity : ComponentActivity() {
             KyoutifyTheme(
                 accentTheme = mixerState.accentTheme,
                 artworkUri = artworkUri,
-                dynamicArtworkEnabled = mixerState.dynamicArtworkThemeEnabled
+                dynamicArtworkEnabled = mixerState.dynamicArtworkThemeEnabled,
+                amoledDarkEnabled = mixerState.amoledDarkEnabled
             ) {
                 KyoutifyApp(
                     viewModel = viewModel,

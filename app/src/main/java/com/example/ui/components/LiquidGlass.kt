@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.BgDeep
+import com.example.ui.theme.LocalAmoledDark
 import com.example.ui.theme.SurfaceCard
 import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextMuted
@@ -57,6 +58,7 @@ fun LiquidGlassBackdrop(
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
     val tertiary = MaterialTheme.colorScheme.tertiary
+    val amoledDark = LocalAmoledDark.current
     val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         Modifier.blur(64.dp)
     } else {
@@ -68,81 +70,83 @@ fun LiquidGlassBackdrop(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(
-                        BgDeep,
-                        Color(0xFF10131A),
-                        BgDeep
-                    )
+                    colors = if (amoledDark) {
+                        listOf(Color.Black, Color(0xFF050505), Color.Black)
+                    } else {
+                        listOf(BgDeep, Color(0xFF10131A), BgDeep)
+                    }
                 )
             )
     ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .offset(x = (-64).dp, y = (-42).dp)
-                .size(300.dp)
-                .then(blurModifier)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            primary.copy(alpha = 0.28f),
-                            primary.copy(alpha = 0.08f),
-                            Color.Transparent
-                        )
-                    ),
-                    shape = CircleShape
-                )
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = 76.dp, y = 130.dp)
-                .size(260.dp)
-                .then(blurModifier)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            secondary.copy(alpha = 0.22f),
-                            secondary.copy(alpha = 0.05f),
-                            Color.Transparent
-                        )
-                    ),
-                    shape = CircleShape
-                )
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .offset(x = (-90).dp, y = 140.dp)
-                .size(240.dp)
-                .then(blurModifier)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            tertiary.copy(alpha = 0.16f),
-                            Color.Transparent
-                        )
-                    ),
-                    shape = CircleShape
-                )
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .offset(x = 24.dp, y = 96.dp)
-                .size(320.dp)
-                .then(blurModifier)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            primary.copy(alpha = 0.18f),
-                            tertiary.copy(alpha = 0.10f),
-                            Color.Transparent
-                        )
-                    ),
-                    shape = CircleShape
-                )
-        )
+        if (!amoledDark) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = (-64).dp, y = (-42).dp)
+                    .size(300.dp)
+                    .then(blurModifier)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                primary.copy(alpha = 0.28f),
+                                primary.copy(alpha = 0.08f),
+                                Color.Transparent
+                            )
+                        ),
+                        shape = CircleShape
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 76.dp, y = 130.dp)
+                    .size(260.dp)
+                    .then(blurModifier)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                secondary.copy(alpha = 0.22f),
+                                secondary.copy(alpha = 0.05f),
+                                Color.Transparent
+                            )
+                        ),
+                        shape = CircleShape
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = (-90).dp, y = 140.dp)
+                    .size(240.dp)
+                    .then(blurModifier)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                tertiary.copy(alpha = 0.16f),
+                                Color.Transparent
+                            )
+                        ),
+                        shape = CircleShape
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(x = 24.dp, y = 96.dp)
+                    .size(320.dp)
+                    .then(blurModifier)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                primary.copy(alpha = 0.18f),
+                                tertiary.copy(alpha = 0.10f),
+                                Color.Transparent
+                            )
+                        ),
+                        shape = CircleShape
+                    )
+            )
+        }
     }
 }
 
@@ -159,19 +163,27 @@ fun LiquidGlassCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val baseTop = if (elevated) SurfaceElevated.copy(alpha = 0.62f) else SurfaceCard.copy(alpha = 0.54f)
-    val baseBottom = BgDeep.copy(alpha = 0.62f)
+    val amoledDark = LocalAmoledDark.current
+    val baseTop = if (amoledDark) {
+        (if (elevated) Color(0xFF141414) else Color(0xFF0D0D0D)).copy(alpha = 0.92f)
+    } else if (elevated) {
+        SurfaceElevated.copy(alpha = 0.62f)
+    } else {
+        SurfaceCard.copy(alpha = 0.54f)
+    }
+    val baseBottom = if (amoledDark) Color.Black.copy(alpha = 0.94f) else BgDeep.copy(alpha = 0.62f)
+    val sheenScale = if (amoledDark) 0.18f else 1f
     val rimBrush = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = if (elevated) 0.36f else 0.26f),
-            tintColor.copy(alpha = if (elevated) 0.32f else 0.20f),
-            Color.White.copy(alpha = 0.07f)
+            Color.White.copy(alpha = (if (elevated) 0.36f else 0.26f) * sheenScale),
+            tintColor.copy(alpha = (if (elevated) 0.32f else 0.20f) * sheenScale),
+            Color.White.copy(alpha = 0.07f * sheenScale)
         )
     )
     val fillBrush = Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = if (elevated) 0.14f else 0.09f),
-            tintColor.copy(alpha = if (elevated) 0.09f else 0.05f),
+            Color.White.copy(alpha = (if (elevated) 0.14f else 0.09f) * sheenScale),
+            tintColor.copy(alpha = (if (elevated) 0.09f else 0.05f) * sheenScale),
             baseTop,
             baseBottom
         )
@@ -202,19 +214,27 @@ fun LiquidGlassBox(
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val baseTop = if (elevated) SurfaceElevated.copy(alpha = 0.64f) else SurfaceCard.copy(alpha = 0.54f)
-    val baseBottom = BgDeep.copy(alpha = 0.64f)
+    val amoledDark = LocalAmoledDark.current
+    val baseTop = if (amoledDark) {
+        (if (elevated) Color(0xFF141414) else Color(0xFF0D0D0D)).copy(alpha = 0.92f)
+    } else if (elevated) {
+        SurfaceElevated.copy(alpha = 0.64f)
+    } else {
+        SurfaceCard.copy(alpha = 0.54f)
+    }
+    val baseBottom = if (amoledDark) Color.Black.copy(alpha = 0.94f) else BgDeep.copy(alpha = 0.64f)
+    val sheenScale = if (amoledDark) 0.18f else 1f
     val rimBrush = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = if (elevated) 0.38f else 0.28f),
-            tintColor.copy(alpha = if (elevated) 0.34f else 0.22f),
-            Color.White.copy(alpha = 0.08f)
+            Color.White.copy(alpha = (if (elevated) 0.38f else 0.28f) * sheenScale),
+            tintColor.copy(alpha = (if (elevated) 0.34f else 0.22f) * sheenScale),
+            Color.White.copy(alpha = 0.08f * sheenScale)
         )
     )
     val fillBrush = Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = if (elevated) 0.15f else 0.09f),
-            tintColor.copy(alpha = if (elevated) 0.09f else 0.05f),
+            Color.White.copy(alpha = (if (elevated) 0.15f else 0.09f) * sheenScale),
+            tintColor.copy(alpha = (if (elevated) 0.09f else 0.05f) * sheenScale),
             baseTop,
             baseBottom
         )
@@ -263,6 +283,7 @@ fun LiquidGlassPill(
             )
         )
     }
+    val amoledDark = LocalAmoledDark.current
     val fillBrush = if (selected) {
         Brush.linearGradient(
             colors = listOf(
@@ -273,8 +294,8 @@ fun LiquidGlassPill(
     } else {
         Brush.verticalGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.10f),
-                SurfaceCard.copy(alpha = 0.54f)
+                Color.White.copy(alpha = if (amoledDark) 0.02f else 0.10f),
+                if (amoledDark) Color(0xFF101010).copy(alpha = 0.86f) else SurfaceCard.copy(alpha = 0.54f)
             )
         )
     }
