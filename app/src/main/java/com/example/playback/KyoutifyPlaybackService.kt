@@ -23,7 +23,8 @@ import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
-import androidx.media3.session.MediaLibrarySession
+import androidx.media3.session.MediaLibraryService.LibraryParams
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
@@ -238,7 +239,7 @@ class KyoutifyPlaybackService : MediaLibraryService() {
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
             controller: MediaSession.ControllerInfo,
-            params: androidx.media3.session.LibraryParams?
+            params: LibraryParams?
         ): ListenableFuture<LibraryResult<MediaItem>> {
             return Futures.immediateFuture(
                 LibraryResult.ofItem(KyoutifyMediaLibraryTree.rootItem(), params)
@@ -251,7 +252,7 @@ class KyoutifyPlaybackService : MediaLibraryService() {
             parentId: String,
             page: Int,
             pageSize: Int,
-            params: androidx.media3.session.LibraryParams?
+            params: LibraryParams?
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
             return serviceFuture {
                 LibraryResult.ofItemList(
@@ -279,7 +280,7 @@ class KyoutifyPlaybackService : MediaLibraryService() {
             query: String,
             page: Int,
             pageSize: Int,
-            params: androidx.media3.session.LibraryParams?
+            params: LibraryParams?
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
             return serviceFuture {
                 LibraryResult.ofItemList(
